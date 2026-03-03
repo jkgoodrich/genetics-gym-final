@@ -1,0 +1,559 @@
+# Missense Score Methods Reference
+
+This document describes each variant effect prediction score imported by `import_scores.py`, including input format, identifier versions, key fields, and score directionality.
+
+---
+
+## Identifier Versioning Summary
+
+| Score | Key Group | UniProt Version | Ensembl / GENCODE | Genome Build | Paper | Software / Data |
+|---|---|---|---|---|---|---|
+| ESM1b | aa_pos, aa_ref, aa_alt, uniprot_isoform | 2021_04 (Swiss-Prot only); isoform mapping from 2022_01 | -- | -- | [Brandes et al. 2023](https://doi.org/10.1038/s41588-023-01465-0) | [GitHub](https://github.com/ntranoslab/esm-variants) |
+| MisFit | aa_pos, aa_alt, uniprot_id, enst | Not pinned (canonical isoforms only; pipeline ~mid-2021) | Ensembl 104 / GENCODE v38 | GRCh38 | [Zhao et al. 2025](https://doi.org/10.1038/s41467-025-59937-2) | [GitHub](https://github.com/ShenLab/MisFit) |
+| RaSP | aa_pos, aa_ref, aa_alt, uniprot_id | AlphaFold2 DB v2 (UniProt 2021_02) | -- | -- | [Blaabjerg et al. 2023](https://doi.org/10.7554/eLife.82593) | [GitHub](https://github.com/KULL-Centre/_2022_ML-ddG-Blaabjerg) |
+| ProteinMPNN | aa_pos, aa_ref, aa_alt, uniprot_id | AlphaFold2 DB v2 (UniProt 2021_02) | -- | -- | [Dauparas et al. 2022](https://doi.org/10.1126/science.add2187) | [GitHub](https://github.com/dauparas/ProteinMPNN) |
+| CPT | aa_pos, aa_ref, aa_alt, uniprot_entry | May 2022 (2022_01 or 2022_02); entry names | -- | -- | [Jagota et al. 2023](https://doi.org/10.1186/s13059-023-03024-6) | [GitHub](https://github.com/songlab-cal/CPT); [Zenodo](https://zenodo.org/records/8140323) |
+| popEVE | aa_pos, aa_ref, aa_alt | -- | -- | -- | [Frazer et al. 2025](https://doi.org/10.1038/s41588-025-02400-1) | [GitHub](https://github.com/debbiemarkslab/popEVE); [Web](https://pop.evemodel.org) |
+| AlphaMissense (isoforms) | aa_pos, aa_ref, aa_alt, enst | 2021_02 | GENCODE v32 | -- | [Cheng et al. 2023](https://doi.org/10.1126/science.adg7492) | [GitHub](https://github.com/google-deepmind/alphamissense); [Zenodo](https://zenodo.org/records/10813168) |
+| AlphaMissense (canonical) | locus, alleles, uniprot_id, enst | 2021_02 | GENCODE v32 | GRCh38 | [Cheng et al. 2023](https://doi.org/10.1126/science.adg7492) | [GitHub](https://github.com/google-deepmind/alphamissense); [Zenodo](https://zenodo.org/records/10813168) |
+| PrimateAI-3D | locus, alleles, enst | -- | Versioned ENST in source (version TBD) | GRCh38 | [Gao et al. 2023](https://doi.org/10.1126/science.abn8197) | [GitHub](https://github.com/Illumina/PrimateAI-3D); [Web](https://primateai3d.basespace.illumina.com/) |
+| REVEL v1.3 | locus, alleles, enst | -- | Scores: GENCODE v9 / Ensembl 64 (GRCh37); ENST column added May 2021 (version undocumented) | GRCh37 native; GRCh38 via liftOver | [Ioannidis et al. 2016](https://doi.org/10.1016/j.ajhg.2016.08.016) | [Web](https://sites.google.com/site/revelgenomics/); [Zenodo](https://zenodo.org/records/7072866) |
+| PolyPhen-2 v2.2.2 | locus, alleles, enst | -- | Ensembl 105 / GENCODE 39 (VEP v105) | GRCh38 | [Adzhubei et al. 2010](https://doi.org/10.1038/nmeth0410-248); [Adzhubei et al. 2013](https://doi.org/10.1002/0471142905.hg0720s76) | [Web](http://genetics.bwh.harvard.edu/pph2/) |
+| SIFT v5.2.2 | locus, alleles, enst | -- | Ensembl 105 / GENCODE 39 (VEP v105) | GRCh38 | [Ng & Henikoff 2003](https://doi.org/10.1093/nar/gkg509); [Kumar et al. 2009](https://doi.org/10.1038/nprot.2009.86) | [Web](https://sift.bii.a-star.edu.sg/sift4g/) |
+| CADD v1.7 | locus, alleles | -- | Ensembl 110 (VEP v110) | GRCh38 | [Kircher et al. 2014](https://doi.org/10.1038/ng.2892); [Schubach et al. 2024](https://doi.org/10.1093/nar/gkad989) | [Web](https://cadd.gs.washington.edu/); [GitHub](https://github.com/kircherlab/CADD-scripts) |
+| GPN-MSA | locus, alleles | -- | -- (DNA-level; Ensembl 107 reference sequence only) | GRCh38 | [Benegas et al. 2025](https://doi.org/10.1038/s41587-024-02511-w) | [GitHub](https://github.com/songlab-cal/gpn); [HuggingFace](https://huggingface.co/datasets/songlab/gpn-msa-hg38-scores) |
+| MPC | locus, alleles | -- | GENCODE v19 / Ensembl 75 (original; VEP v81); VEP v105 context (gnomAD v2.1.1 rebuild) | GRCh37 (original); GRCh38 (our file via liftover) | [Samocha et al. 2017](https://doi.org/10.1101/148353) | [GitHub](https://github.com/broadinstitute/regional_missense_constraint) |
+| phyloP | locus | -- | -- | GRCh38 | [Pollard et al. 2010](https://doi.org/10.1101/gr.097857.109); [Zoonomia Consortium 2020](https://doi.org/10.1038/s41586-020-2876-6); [Christmas et al. 2023](https://doi.org/10.1126/science.abn3943) | [PHAST](http://compgen.cshl.edu/phast/); [Cactus 241-way](https://hgdownload.cse.ucsc.edu/goldenPath/hg38/cactus241way/) |
+
+---
+
+## Scores Keyed by Protein Identifiers
+
+### ESM1b
+
+#### Import
+
+- **Score field:** `esm1b`
+- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_isoform]`
+- **Directionality:** Higher = less deleterious
+- **Input format:** Tab-separated, one file per UniProt entry (e.g. `O75030_LLR.txt.bgz`)
+
+  ```
+  aa_alt    aa_pos    aa_ref    esm_score    uniprot
+  A         1         M         -7.342       O75030
+  ```
+
+- **UniProt version:** 2021_04 release (Nov 2021), Swiss-Prot only (no TrEMBL). The paper states sequences were taken "in February 2022", which is consistent with the 2021_04 release being the latest available at that time (2022_01 was released Feb 23, 2022). The specific release version and Swiss-Prot restriction were determined from examining the precomputed data, not stated explicitly in the paper.
+- **Isoform handling:** Includes all isoforms. The `uniprot` field is the isoform ID for non-canonical isoforms (e.g. `O75030-2`), but canonical isoforms use the bare UniProt ID (no `-1` suffix). A mapping table from the 2022_01 UniProt release resolves canonical isoform IDs. ~1.8 million variants across ~9,000 genes were identified as "isoform-sensitive" (damaging in certain isoforms while neutral in others).
+- **Genome build:** None (purely protein-level score, no genomic coordinates)
+- **Position:** 1-based amino acid position
+- **Source:** `gs://missense-scoring/esm1b-650m-brandes/proc/*.txt.bgz`
+
+#### Method
+
+- **Score type:** Log-likelihood ratio (LLR): `log P(variant_aa | context) - log P(wildtype_aa | context)`. More negative values indicate the variant is much less likely than the wild type, suggesting a damaging effect.
+- **Model:** `esm1b_t33_650M_UR50S` — 33-layer Transformer, ~650M parameters, trained on UniRef50 (~250M protein sequences). Max sequence length is 1,022 amino acids; longer sequences use a sliding window approach with sigmoid-weighted averaging.
+- **Coverage:** 42,336 human protein isoforms, ~450 million missense variant predictions.
+
+### MisFit
+
+#### Import
+
+- **Score fields:** `MisFit_D`, `MisFit_S`
+- **Key:** `[aa_pos, aa_alt, uniprot_id, enst]`
+- **Directionality:** Higher = more deleterious (both fields)
+- **Input format:** Tab-separated, one file per UniProt entry (e.g. `P06731.txt.gz`)
+
+  ```
+  Uniprot_position    AA_alt    MisFit_D    MisFit_S
+  1                   A         0.688342    0.00124805
+  ```
+
+- **UniProt version:** Not explicitly stated in the paper or code. The pipeline uses `HUMAN_9606_idmapping.dat.gz` (full UniProtKB, both Swiss-Prot and TrEMBL) without version-pinning. One canonical isoform per gene is selected, prioritized as: (1) UniProt canonical isoform, (2) MANE Select transcript, (3) Ensembl canonical transcript. Pipeline was assembled ~mid-2021, consistent with approximately UniProt 2021_02 or 2021_03.
+- **Ensembl version:** Ensembl 104 / GENCODE v38 (May 2021), on GRCh38. Confirmed by the repo's `variant/list/README.md` ("Ensembl 104 and Gencode v38 of assembly GRCh38"), `get_geneset.R` reading `ensembl_104_transcripts.txt`, and Ensembl REST API calls to `may2021.rest.ensembl.org`.
+- **ID mapping:** UniProt ID is extracted from the filename, then joined with a mapping table (`geneset_s_gene.txt`) to obtain ENST, ENSG, ENSP, and gene symbol. Amino acid positions are mapped between UniProt and Ensembl protein sequences via local sequence alignment (BioPython `pairwise2`).
+- **Genome build:** GRCh38
+- **Position:** 1-based amino acid position (UniProt numbering)
+- **Source:** `gs://missense-scoring/misfit/raw/MisFit_by_Uniprot/*.txt.gz`
+
+#### Method
+
+- **Score types:**
+  - `MisFit_D` (Molecular Damage): The estimated molecular-level damage effect of a missense variant, range 0--1 (sigmoid-transformed). Gene-independent — designed to be comparable across genes, analogous to DMS functional readouts.
+  - `MisFit_S` (Selection Coefficient): The estimated heterozygous selection coefficient at the population level, range ~10^-6 to 1. Gene-dependent — derived from both variant-level damage and gene-level constraint (`s_gene`).
+- **Model:** Two-stage probabilistic graphical model. Stage 1 uses a Transformer (1 layer, 8 attention heads) over ESM-2 embeddings (650M parameter protein language model) plus AlphaFold2 v2 structural features (atom coordinates, secondary structure) to estimate molecular damage `d`. Stage 2 refines with observed allele counts via variational inference to produce selection coefficients `s`. Allele counts follow a Poisson-Inverse-Gaussian distribution parameterized by selection coefficient, mutation rate, and sample size.
+- **Training data:** 236,017 individuals of European ancestry: 145,103 UKBB exomes (Nov 2020), 56,885 gnomAD v2.1.1 exomes (non-Finnish European), 34,029 gnomAD v3.1.2 genomes (non-Finnish European).
+- **Coverage:** 18,708 protein-coding genes (one transcript per gene). All possible missense variants from single nucleotide substitutions in coding regions.
+
+### RaSP
+
+#### Import
+
+- **Score field:** `rasp_score`
+- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_id]`
+- **Directionality:** Higher = more deleterious (positive ddG = destabilizing)
+- **Input format:** Hail Table with AlphaFold2 structure predictions
+
+  ```
+  Key: [uniprot, variant]
+  Fields: pdbid, wt_nlf, mt_nlf, score_ml_fermi, score_ml, b_factors
+  ```
+
+- **UniProt version:** AlphaFold2 DB v2 (Dec 2021), UP000005640_9606 (human proteome), UniProt **2021_02**. The human proteome structures were first released in AlphaFold DB v1 (July 2021) using sequences from UniProt 2021_02 (confirmed by Tunyasuvunakool et al. 2021: "Sequences for the human reference proteome were obtained from UniProt release 2021_02"). AlphaFold DB v2 added Swiss-Prot entries but did not change the UniProt release for existing proteomes; UniProt 2021_04 was not adopted until AlphaFold DB v4 (July 2022).
+- **Score used:** `score_ml` (renamed to `rasp_score`). `score_ml_fermi` is the Fermi-transformed intermediate; `b_factors` likely corresponds to AlphaFold2 pLDDT confidence scores.
+- **Variant parsing:** `variant` field format is e.g. `M1A` - first char is ref, middle digits are position, last char is alt
+- **Genome build:** None (purely protein structure-level score, no genomic coordinates)
+- **Position:** 1-based amino acid position
+- **Source:** `gs://nnfc-fdp-konrad-public/RaSP/rasp_preds_alphafold_UP000005640_9606_HUMAN_v2.ht`
+
+#### Method
+
+- **Score type:** Predicted change in thermodynamic stability (ddG / Delta-Delta-G) in kcal/mol. Trained on Rosetta `cartesian_ddg` calculations (not experimental ddG directly), enabling a larger and less biased training set. The Fermi switching function focuses training on the ddG range [-1, 7] kcal/mol.
+- **Model:** Two-stage architecture: (1) A self-supervised 3D CNN encodes each residue's local atomic environment (voxelized sphere, 6 atom-type channels) into a 100-dimensional representation, trained to predict wild-type amino acid identity from 2,336 high-resolution crystal structures. (2) A supervised fully-connected neural network (3 layers: 128, 64, 16 nodes) takes the 3D CNN representation plus one-hot amino acid labels to predict ddG. ~480--1,036x faster than Rosetta cartesian_ddg.
+- **Coverage:** ~230 million unique variant predictions across 23,391 human protein structures (all possible single amino acid substitutions, 19 alternatives per position).
+
+### ProteinMPNN
+
+#### Import
+
+- **Score field:** `proteinmpnn_llr`
+- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_id]`
+- **Directionality:** Higher = less deleterious
+- **Input format:** Hail Table
+
+  ```
+  Key: [uniprot, aa_pos, aa_ref, aa_alt]
+  Fields: AF_structure_name, ref_log_p, alt_log_p, proteinmpnn_llr
+  ```
+
+- **UniProt version:** AlphaFold2 DB v2 (Dec 2021), UniProt 2021_02. An AF2-to-UniProt isoform mapping (`af2db_uniprot_final.ht`) is used to annotate `uniprot_isoform`.
+- **Genome build:** None (purely protein structure-level score, no genomic coordinates)
+- **Position:** 1-based amino acid position
+- **Source:** `gs://missense-scoring/mpnn-outputs/AF_total_variants.ht`
+
+#### Method
+
+- **Score type:** Log-likelihood ratio (LLR) from an inverse folding model: `proteinmpnn_llr = alt_log_p - ref_log_p`, where `ref_log_p = log P(wildtype_aa | backbone_structure, sequence_context)` and `alt_log_p = log P(mutant_aa | backbone_structure, sequence_context)`. A very negative LLR means the mutant amino acid is strongly disfavored by the structural context, indicating a likely deleterious variant.
+- **Model:** ProteinMPNN is a graph neural network for protein sequence design (inverse folding). Architecture: 3 encoder + 3 decoder layers, 128 hidden dimensions, message passing on a k-nearest-neighbor graph (k=48) of residues based on C-alpha distances. Input features include distances between N, C-alpha, C, O, and virtual C-beta atoms, plus relative orientations as quaternions. The decoder is order-agnostic autoregressive (randomly sampled decoding order). 52.4% native sequence recovery on test set.
+- **Training data:** Protein assemblies from the PDB as of Aug 2, 2021 (X-ray or cryo-EM, <3.5 A resolution, <10,000 residues), clustered at 30% sequence identity (25,361 clusters). Trained on experimental structures but applied to AlphaFold2-predicted structures for variant scoring.
+- **Variant scoring approach:** ProteinMPNN was designed for protein design but is repurposed for variant effect prediction: for each position, the model computes conditional probabilities over all 20 amino acids given the AlphaFold2 backbone structure and wildtype sequence context. The LLR between mutant and wildtype probabilities measures structural compatibility of the substitution.
+- **Coverage:** All possible single amino acid substitutions across the AlphaFold2 DB v2 human proteome (~23,000 proteins).
+
+### CPT
+
+#### Import
+
+- **Score field:** `cpt1_score`
+- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_entry]`
+- **Directionality:** Higher = more deleterious
+- **Input format:** CSV, one file per UniProt entry name (e.g. `TYRO_HUMAN.csv.gz`)
+
+  ```
+  mutant,CPT1_score
+  M1A,0.266730204583536
+  ```
+
+- **UniProt version:** Downloaded May 2022 (likely 2022_01, released Feb 23, 2022; possibly 2022_02, released May 25, 2022). The paper states: "computed ESM-1v scores for all proteins in the UniProt collection of canonical transcripts for the human proteome (downloaded May 2022)." Uses UniProt entry names (e.g. `TYRO_HUMAN`), not accession IDs.
+- **Genome build:** None (purely protein-level score, no genomic coordinates)
+- **Variant parsing:** `mutant` field format is e.g. `M1A`
+- **Position:** 1-based amino acid position
+- **Source:** `gs://missense-scoring/cpt_all/*.csv.gz`
+
+#### Method
+
+- **Score type:** Logistic regression ensemble output — probability of pathogenicity, range [0, 1]. Training labels were binarized from DMS functional assays: top 40% of variants labeled "functionally normal", bottom 40% labeled "functionally abnormal" (middle 20% excluded). The "1" in CPT-1 is a version designator; no CPT-2 exists.
+- **Model:** Cross-Protein Transfer (CPT) learning. An ensemble of 5 per-protein logistic regression models (one per training protein), averaged at test time. The transfer learning mechanism: models are trained on DMS data from 5 proteins but use protein-general features that generalize to any unseen protein. Feature scaling uses global statistics pooled across all training proteins.
+- **Features (9 total):** EVE score, ESM-1v score, 100-vertebrate wildtype frequency (UCSC multiz), 100-vertebrate mutant frequency, vanilla ProteinMPNN score (on AlphaFold2 structures), structure-conditioned wildtype frequency, structure-conditioned mutant frequency, Cruciani amino acid property differences, VHSE amino acid scale differences.
+- **Training data:** Deep mutational scanning (DMS) data from 5 proteins measuring relative yeast fitness: CALM1, MTHFR, SUMO1, UBC9, TPK1 (all from the same research group). Evaluated on 24,155 ClinVar variants across 1,298 genes.
+- **Coverage:** 18,602 human proteins — 3,045 in the EVE set (full model with direct EVE features) and 15,557 in the no-EVE set (with imputed EVE features). All possible single amino acid substitutions per protein.
+
+### popEVE
+
+#### Import
+
+- **Score fields:** `popEVE`, `EVE`, `ESM_1v`
+- **Additional fields:** `NP` (RefSeq protein ID), `popped_EVE`, `popped_ESM_1v`, `gap frequency`
+- **Key:** `[aa_pos, aa_ref, aa_alt]`
+- **Directionality:** popEVE: higher = less deleterious; EVE: higher = more deleterious; ESM_1v: higher = less deleterious
+- **Input format:** CSV, one file per RefSeq NP accession (e.g. `NP_001310535.1.csv`)
+
+  ```
+  mutant,gap frequency,popEVE,popped EVE,popped ESM-1v,EVE,ESM-1v
+  M1A,0.751,-3.308,-2.907,-3.709,6.216,-3.254
+  ```
+
+- **ID system:** Uses RefSeq NP accessions (not UniProt). The NP ID is extracted from the filename. Specific NCBI/RefSeq annotation version is not stated in the paper.
+- **Genome build:** None for scores (purely protein-level); GRCh38 used for UK Biobank variant annotation via VEP RefSeq
+- **Variant parsing:** `mutant` field format is e.g. `M1A`
+- **Position:** 1-based amino acid position
+- **Source:** `gs://missense-scoring/popEVE_ukbb_20250312/*.csv`
+
+#### Method
+
+- **Score types:**
+  - `EVE`: Evolutionary index from a Bayesian Variational Autoencoder (VAE) trained on a multiple sequence alignment per protein family. A log-likelihood ratio: `ELBO(variant) - ELBO(reference)`. Higher = more deleterious.
+  - `ESM_1v`: Log-probability score from ESM-1v, a 650M-parameter masked protein language model trained on UniRef90. The score used is the **ensemble mean of all 5 ESM-1v model variants** (trained with different random seeds). Higher = less deleterious.
+  - `popped_EVE`, `popped_ESM_1v`: Population-calibrated scores — the **posterior mean of individual Gaussian Process classifiers** trained on each evolutionary score separately. Each GP learns the relationship between the evolutionary score and whether a variant has been observed in the UK Biobank. "Popped" is shorthand for "population-calibrated."
+  - `popEVE`: The **mean of available GP posterior means**: `popEVE = (popped_EVE + popped_ESM_1v) / Q`, where Q is the number of evolutionary models with predictions for that substitution (1 or 2).
+  - `gap frequency`: Fraction of sequences in the multiple sequence alignment with a gap at that position. Higher gap frequency means less evolutionary information available.
+- **Model:** Sparse Variational Gaussian Process Classification (GPyTorch). One GP trained per protein per evolutionary model. Architecture: `ZeroMean` prior, `ScaleKernel(RBFKernel())` with initial lengthscale 0.2, 20 inducing points uniformly spaced in [0, 1]. Likelihood: custom Polya-Gamma data augmentation (Wenzel et al. 2019). Training: 6,000 epochs with NGD optimizer (lr=0.1) for variational parameters and Adam (lr=0.05) for hyperparameters. Input scores are min/max normalized to [0, 1]. ~4 minutes per model on AWS p3.2xlarge.
+- **Training data:** UK Biobank 500k exome release (~454,787 participants, Backman et al. 2021). Binary labels: variant "seen" (observed in any individual) or "not seen" — a rare variant in a single person is treated the same as a common variant. Variants were annotated using VEP GRCh38 RefSeq.
+- **MSA source:** UniRef100 downloaded **March 2022**, used to build MSAs via the EVCouplings pipeline (Jackhmmer). This is a newer download than the original EVE paper (April 2020).
+- **Coverage:** ~18,395 genes implied by the Bonferroni correction denominator in the paper. All 19 possible amino acid substitutions at each position per protein.
+- **Severity threshold:** -5.056 on the popEVE scale, where variants below this have "99.99% probability of being highly deleterious" (determined by a label-free two-component Gaussian mixture model).
+
+---
+
+## Scores Keyed by Genomic Coordinates + Transcript
+
+### AlphaMissense (isoforms)
+
+#### Import
+
+- **Score field:** `AM_score`
+- **Additional fields:** `enst_orig` (versioned transcript ID), `am_class`
+- **Key:** `[aa_pos, aa_ref, aa_alt, enst]`
+- **Directionality:** Higher = more deleterious
+- **Input format:** Tab-separated with `#` comment header (bgzip-compressed, tabix-compatible)
+
+  ```
+  transcript_id         protein_variant    am_pathogenicity    am_class
+  ENST00000000442.11    M1A                0.2808              likely_benign
+  ```
+
+- **UniProt version:** 2021_02 (confirmed by Zenodo data release metadata). Note: previous documentation listed 2021_04, but the Zenodo record explicitly states "UniProt release 2021_02." The isoform files do not contain UniProt IDs — only Ensembl transcript IDs.
+- **Ensembl version:** GENCODE v32 (GRCh38). Versioned ENST IDs (e.g. `ENST00000000442.11`) are stored in `enst_orig`; the version suffix is stripped for the `enst` key field.
+- **Genome build:** None for isoform files (keyed by transcript + amino acid substitution, no genomic coordinates). hg38 genomic coordinates available in a separate isoform file (`AlphaMissense_isoforms_hg38.tsv.gz`), but the imported file is the protein-level version.
+- **Variant parsing:** `protein_variant` field format is e.g. `M1A`
+- **Position:** 1-based amino acid position
+- **Source:** `gs://dm_alphamissense/AlphaMissense_isoforms_aa_substitutions.tsv.gz`
+
+#### Method
+
+- **Score type:** Calibrated pathogenicity probability, range [0, 1]. A score of 0.8 means approximately 8 out of 10 variants with that score are expected to be clinically pathogenic. Raw model outputs are calibrated using logistic regression on a held-out set of 1,263 pathogenic + 1,263 benign ClinVar variants.
+- **Classification:** Three discrete categories with thresholds set to achieve 90% precision on ClinVar for both benign and pathogenic classes: `likely_benign` (< 0.34), `ambiguous` (0.34--0.564), `likely_pathogenic` (> 0.564).
+- **Model:** AlphaMissense is an adaptation of the AlphaFold2 architecture. It uses the same Evoformer stack (48 blocks, non-shared weights) that processes MSA representations and pair representations, with minor architectural differences. The reference protein sequence is cropped to L = 256 residues, with up to N = 50 variants sampled per sequence and MSAs of up to 2,048 sequences. Instead of predicting 3D structures, it outputs a scalar pathogenicity score. It uses AlphaFold Database structures for spatial cropping but does NOT predict structural changes upon mutation.
+- **Training:** Two-stage approach. Stage 1: structure pretraining (same as AlphaFold2, with higher weights on masked MSA reconstruction loss). Stage 2: variant fine-tuning with weak labels from population frequency data — benign labels from variants commonly observed in human and primate populations, pathogenic labels from variants never or rarely observed. Self-distillation filters noisy labels: a preliminary model filters out unobserved variants predicted to be likely benign, then the model is retrained on the filtered dataset. ClinVar is NOT used in training, only for calibration and model selection.
+- **MSA source:** Jackhmmer searches against UniRef90, MGnify (mgy_clusters_2022_05), and Small BFD (same as AlphaFold2 "reduced_dbs" preset).
+- **Coverage:** ~60,000 non-canonical transcript isoforms, ~421 million amino acid substitutions. Note: isoform predictions are described as "NOT thoroughly evaluated" in the Zenodo release and should be used with caution.
+
+### AlphaMissense (canonical)
+
+#### Import
+
+- **Score field:** `AM_score`
+- **Additional fields:** `enst_orig`, `consequence`, `genome`
+- **Key:** `[locus, alleles, uniprot_id, enst]`
+- **Directionality:** Higher = more deleterious
+- **Input format:** Tab-separated, no header, `#` comment lines (bgzip-compressed, tabix-compatible)
+
+  ```
+  #CHROM  POS    REF  ALT  genome  uniprot_id  transcript_id        protein_variant  am_pathogenicity  am_class
+  chr1    69094  G    T    hg38    Q8NH21       ENST00000335137.4    V2L              0.2937            likely_benign
+  ```
+
+- **UniProt version:** 2021_02 (confirmed by Zenodo data release metadata). The canonical file includes `uniprot_id` (UniProt accession) for each variant.
+- **Ensembl version:** GENCODE v32 (GRCh38). Versioned ENST IDs (e.g. `ENST00000335137.4`) are stored in `enst_orig`; the version suffix is stripped for the `enst` key field.
+- **Genome build:** GRCh38.p13 (hg38). An hg19 version (`AlphaMissense_hg19.tsv.gz`) mapped to GRCh37.p13 with GENCODE v27 is also available but not imported.
+- **Position:** 1-based (both genomic POS and protein_variant amino acid position)
+- **Source:** `gs://dm_alphamissense/AlphaMissense_hg38.tsv.gz`
+
+#### Method
+
+- **Score type:** Same calibrated pathogenicity probability as AlphaMissense (isoforms); see that section for model, training, and classification details.
+- **Coverage:** 71 million single nucleotide missense variants across ~19,233 canonical human protein-coding genes (~20,000 UniProt canonical isoforms). Classification breakdown: 57% likely_benign, 32% likely_pathogenic, 11% ambiguous. A separate amino acid substitution file (`AlphaMissense_aa_substitutions.tsv.gz`) contains all 216 million possible amino acid substitutions (superset, including substitutions not reachable by single nucleotide changes).
+
+### PrimateAI-3D
+
+#### Import
+
+- **Score field:** `score_PAI3D`
+- **Key:** `[locus, alleles, enst]`
+- **Directionality:** Higher = more deleterious
+- **Input format:** CSV (bgzip-compressed). The imported file has 8 columns; the full Illumina distribution (`PrimateAI-3D.hg38.txt.gz`) has 14 columns including percentile ranks, RefSeq transcript IDs, HGNC symbols, and discrete predictions.
+
+  ```
+  chr,pos,non_flipped_ref,non_flipped_alt,gene_name,ref_aa,alt_aa,score_PAI3D
+  chr1,69134,A,G,ENST00000335137.4,E,G,0.48945943988859647
+  ```
+
+- **Ensembl version:** Versioned ENST IDs are present in the source (e.g. `ENST00000335137.4`), but the specific Ensembl/GENCODE version is not stated in the paper, GitHub, or Illumina documentation. The Illumina Connected Annotations docs note that "some transcript IDs defined in the data file are obsolete, retired, or updated." The version could potentially be determined by cross-referencing versioned ENST IDs against GENCODE releases.
+- **Transcript IDs:** `gene_name` column contains versioned ENST IDs; the version suffix is stripped for the `enst` key field. The full Illumina distribution also includes RefSeq NM IDs in a separate `refseq` column.
+- **Genome build:** GRCh38 (hg38). A GRCh37 liftover version exists but is noted as "unsorted."
+- **Position:** 1-based (both genomic `pos` and amino acid position; the full distribution explicitly names its column `change_position_1based`)
+- **Source:** `gs://missense-scoring/primate_ai3d/PrimateAI-3D_scores.csv.bgz`
+
+#### Method
+
+- **Score type:** Pathogenicity probability, range [0, 1]. Higher scores indicate greater likelihood of pathogenicity. Classification threshold of 0.821 was selected in the paper to equal the expected excess de novo mutations in the DDD cohort. The full Illumina distribution also includes `percentile_PAI3D` (overall percentile rank), `per_gene_percentile_PAI3D` (gene-specific percentile), and `prediction` (discrete pathogenic/benign classification), but only `score_PAI3D` is imported.
+- **Model:** Semi-supervised 3D convolutional neural network (3D-CNN). Protein structures are voxelized into a 7x7x7 grid at 2 Angstrom resolution, centered on the C-alpha atom of the target residue. Each voxel encodes distance metrics to nearest C-alpha/C-beta atoms, AlphaFold pLDDT confidence scores, and evolutionary amino acid frequency profiles across 592 species. The network uses repeated 3x3x3 valid-padded 3D convolutions producing a 64-dimensional vector mapped to a 20-length output (one per amino acid). Multi-objective training with three loss functions: (1) benign variant discrimination — MSE loss distinguishing 4.5M benign variants from matched controls sampled by trinucleotide mutation rate; (2) 3D fill-in-the-blank — target residue atoms are removed and the network predicts the masked amino acid from surrounding 3D context; (3) language model ranking — per-gene variant ranking using a transformer and a variational autoencoder, averaged.
+- **Predecessor:** Successor to the original PrimateAI (Sundaram et al., *Nature Genetics* 2018), which used a 1D deep residual neural network on 51-AA flanking sequences with ~380K variants from 6 primate species. PrimateAI-3D's "3D" refers to the use of voxelized 3D protein structure as input, enabled by AlphaFold.
+- **Training data:** 4.5 million unique common missense variants of likely benign consequence. Of these, 4.3 million are from 809 individuals across 233 primate species (703 individuals from 211 species newly sequenced; 106 from 22 species from prior studies including the Great Ape Genome Project). The remainder are common human variants (allele frequency > 0.1%) from gnomAD, TOPMed, and UK Biobank. Primate common variants were shown to be benign in humans ~99% of the time. Controls were randomly selected unobserved variants matched by trinucleotide mutation rate.
+- **Protein structures:** AlphaFold DB (June 2021, corresponding to AlphaFold DB v1, UniProt 2021_02) for 19,000+ human proteins. For ~341 proteins lacking AlphaFold coverage, structures were generated via homology modeling using HHpred and Modeller (~13.5% of total). PDB structures are not used directly.
+- **MSA source:** Merged from three sources: UCSC Multiz100 (341 vertebrate species), Zoonomia project (mammalian), and UniProt databases (251 additional species with >=75% coverage of human proteins). Total: 592 species in the combined MSA used as voxel features.
+- **Coverage:** All possible missense substitutions across 19,000+ genes with available protein structures. ClinVar benchmark: mean AUC = 0.940.
+
+### REVEL
+
+#### Import
+
+- **Score field:** `revel`
+- **Key:** `[locus, alleles, enst]`
+- **Directionality:** Higher = more deleterious
+- **Version:** v1.3 (May 3, 2021). Update history: original (2016, 7 columns, hg19 only) → Feb 2020 (added `grch38_pos` via liftOver) → Apr 2021 (quality fix: GRCh38 positions set to missing for ambiguous liftOvers or changed reference alleles) → May 2021 v1.3 (added `Ensembl_transcriptid` column).
+- **Input format:** CSV with GRCh37 and GRCh38 positions
+
+  ```
+  chr,hg19_pos,grch38_pos,ref,alt,aaref,aaalt,REVEL,Ensembl_transcriptid
+  1,35142,35142,G,A,T,M,0.027,ENST00000417324
+  ```
+
+- **Ensembl version:** Scores were originally computed using GENCODE v9 / Ensembl 64 (GRCh37, May 2011), via dbNSFP v2.x which was built on that gene set. The `Ensembl_transcriptid` column was added in the May 2021 (v1.3) update — the specific Ensembl version used to assign these transcript IDs is not documented anywhere (the REVEL website, paper, and Zenodo record are all silent on this). The IDs are unversioned (e.g. `ENST00000417324`), making programmatic verification difficult.
+- **Filtering:** Rows where `grch38_pos == "."` are excluded (no valid GRCh38 liftover).
+- **Transcript IDs:** Semicolon-separated unversioned ENST IDs in `Ensembl_transcriptid`; exploded into one row per transcript in the import pipeline. ~3.66% of genomic positions have multiple REVEL scores (different amino acid changes at the same position mapping to different transcripts).
+- **Genome build:** GRCh37 (hg19) native; GRCh38 coordinates via liftOver (added Feb 2020). The import pipeline uses `grch38_pos`.
+- **Position:** 1-based genomic positions
+- **Source:** `gs://missense-scoring/revel_with_transcript_ids`
+
+#### Method
+
+- **Score type:** Proportion of trees in a Random Forest that classified the variant as pathogenic, range [0, 1]. Higher scores indicate greater likelihood of being disease-causing. Example threshold: score > 0.5 yields 75.4% sensitivity and 89.1% specificity. REVEL is NOT a transcript-specific prediction — the same score applies to all transcripts at a given genomic position; the transcript IDs simply enumerate which transcripts the amino acid change maps to.
+- **Model:** Random Forest classifier (R `randomForest` package). 1,000 binary classification trees; 4 features randomly selected as candidates per split. Balanced bootstrap samples with equal numbers (n = 6,182) of disease and neutral variants per sample. Out-of-bag (OOB) error estimation for validation.
+- **Component scores (13 tools, 18 individual scores):**
+  - *Functional prediction (10 scores from 9 tools):* MutPred (newly computed), FATHMM v2.3, VEST 3.0, PolyPhen-2 HDIV, PolyPhen-2 HVAR, SIFT, PROVEAN v1.1, MutationAssessor, MutationTaster, LRT — sourced from dbNSFP v2.7 (Sep 2014) and v2.9 (Feb 2015), except MutPred which was computed using UniProt canonical sequences (Ensembl canonical otherwise).
+  - *Conservation (8 scores from 4 tools):* GERP++ (1), SiPhy (1), phyloP (3: primates, placental mammals, vertebrates), phastCons (3: primates, placental mammals, vertebrates) — all from dbNSFP v2.7.
+  - For tools with multi-isoform scores (PolyPhen-2, FATHMM, PROVEAN), the average across all isoforms was used.
+- **Training data:** Positive labels: 6,182 missense disease mutations from HGMD v2015.2, added after Aug 1, 2012 (to avoid overlap with component tool training data). Negative labels: 123,706 rare neutral missense variants (allele frequency 0.1%--1%) from ESP, ARIC, and 1000 Genomes. All variants from sources used to train component tools were explicitly excluded to prevent circularity.
+- **Coverage:** All possible human missense variants based on GENCODE v9 gene annotations. The model has not been retrained since the original 2016 paper; updates are to the data file format only.
+
+### PolyPhen
+
+#### Import
+
+- **Score field:** `polyphen_score`
+- **Additional fields:** `ensg`, `gene_symbol`
+- **Key:** `[locus, alleles, enst]`
+- **Directionality:** Higher = more deleterious
+- **Input format:** Extracted from VEP `transcript_consequences` in the gnomAD context table
+- **VEP version:** v105 (Ensembl 105, Dec 2021, GENCODE 39, GRCh38)
+- **Ensembl version:** Ensembl 105 / GENCODE 39 (GRCh38)
+- **Filtering:** Only ENST transcripts with a defined polyphen_score
+- **gnomAD note:** PolyPhen annotations were removed from gnomAD v4.0+ release Hail Tables' VEP struct, but the context table (`grch38_context_vep_annotated.v105.ht`) still contains them.
+- **Genome build:** GRCh38
+- **Position:** 1-based genomic positions
+- **Source:** `gs://gcp-public-data--gnomad/resources/context/grch38_context_vep_annotated.v105.ht`
+
+#### Method
+
+- **Score type:** Naive Bayes posterior probability that a substitution is damaging, range [0, 1]. The score represents P(damaging | features), where features are automatically extracted from sequence alignments and protein structures. The **HumVar** model is the default in Ensembl VEP (both HumDiv and HumVar are precomputed and stored, but HumVar is returned by default).
+- **Classification (HumVar thresholds):** `benign` (<= 0.446), `possibly_damaging` (0.446--0.908], `probably_damaging` (> 0.908), `unknown` (insufficient data). Thresholds correspond to 10%/20% false positive rate cutoffs on the HumVar training set. HumDiv thresholds differ: `benign` (< 0.453), `possibly_damaging` (0.453--0.957), `probably_damaging` (>= 0.957) at 5%/10% FPR.
+- **Model:** PolyPhen-2 (**Polymorphism Phenotyping v2**), version 2.2.2, release 405c (the version bundled in all Ensembl releases prior to 109; VEP v105 predates the upgrade to v2.2.3 in Ensembl 109). Naive Bayes classifier with 11 features: 8 sequence-based and 3 structure-based.
+- **Sequence features (8):** PSIC profile score (wild-type), delta PSIC score (wt - mt, approximating log-likelihood ratio of the substitution), sequence identity to closest homolog with the variant allele, congruency of mutant allele to MSA, CpG context (transition/transversion, CpG retention/creation/removal), alignment depth (number of aligned sequences), delta side-chain volume, Pfam domain annotation. The MSA is built by BLAST against UniRef100, filtered to 30--94% sequence identity with minimum 75-residue alignment length.
+- **Structure features (3):** Normalized solvent accessible surface area (from DSSP), change in hydrophobic propensity of accessible surface, normalized crystallographic B-factor (conformational mobility). Applied only when a PDB structure with >= 50% sequence identity is available.
+- **Databases (in VEP v105):** UniRef100 release 2013_10; PDB snapshot 2013-11-22; DSSP snapshot 2013-11-22. These are the database versions frozen for PolyPhen-2 v2.2.2 as bundled in Ensembl; they do NOT correspond to the Ensembl 105 release date (Dec 2021).
+- **Training data (HumVar):** Positive labels: 13,032 human disease-causing mutations from UniProtKB. Negative labels: 8,946 common human nsSNPs (MAF > 1%) without annotated disease involvement. HumVar is recommended for diagnostics of Mendelian diseases.
+- **Training data (HumDiv):** Positive labels: 3,155 damaging alleles with known molecular function effects causing human Mendelian diseases. Negative labels: 6,321 differences between human proteins and closely related mammalian homologs (assumed non-damaging). HumDiv is recommended for evaluating rare alleles in complex phenotypes and natural selection analyses. Performance: 92% TPR at 20% FPR.
+- **VEP integration:** Scores are NOT computed on the fly. Ensembl precomputes PolyPhen-2 predictions for every possible single amino acid substitution in the entire Ensembl human proteome, stored as compressed matrices. VEP performs a lookup in this precomputed matrix. Ensembl notes that "results are heavily dependent on sequence conservation estimates derived from protein sequence alignments, and Ensembl releases are not synchronized with updates to the SIFT and PolyPhen web servers, so differences are to be expected."
+- **Coverage:** Predictions precomputed for all possible single amino acid substitutions across the Ensembl human proteome. Predictions from at least one tool (SIFT or PolyPhen-2) are available for over 95% of human proteins. Some variants receive "unknown" when there are insufficient sequence homologs.
+
+### SIFT
+
+#### Import
+
+- **Score field:** `sift_score`
+- **Additional fields:** `ensg`, `gene_symbol`
+- **Key:** `[locus, alleles, enst]`
+- **Directionality:** Higher = less deleterious (lower scores predict damaging effect)
+- **Input format:** Extracted from VEP `transcript_consequences` in the gnomAD context table (same source as PolyPhen)
+- **VEP version:** v105 (Ensembl 105, Dec 2021, GENCODE 39, GRCh38)
+- **Ensembl version:** Ensembl 105 / GENCODE 39 (GRCh38)
+- **Filtering:** Only ENST transcripts with a defined sift_score
+- **gnomAD note:** Like PolyPhen, SIFT annotations were removed from gnomAD v4.0+ release Hail Tables but are retained in the context table.
+- **Genome build:** GRCh38
+- **Position:** 1-based genomic positions
+- **Source:** `gs://gcp-public-data--gnomad/resources/context/grch38_context_vep_annotated.v105.ht`
+
+#### Method
+
+- **Score type:** Normalized probability that the amino acid substitution is tolerated, range [0, 1]. Computed from position-specific amino acid probabilities derived from a multiple sequence alignment, using Dirichlet mixture priors as pseudocounts. The probability of each amino acid at a position is normalized by dividing by the maximum probability (the consensus amino acid), so a score of 1.0 means the substituted amino acid is as probable as the most likely amino acid at that position.
+- **Classification (in VEP):** Four categories based on the score and MSA quality: `deleterious` (score < 0.05, median info <= 3.25), `deleterious_low_confidence` (score < 0.05, median info > 3.25), `tolerated` (score >= 0.05, median info <= 3.25), `tolerated_low_confidence` (score >= 0.05, median info > 3.25). The median sequence information content measures MSA diversity; values > 3.25 indicate the alignment may be too shallow for reliable predictions.
+- **Model:** SIFT (**Sorting Intolerant From Tolerant**), version 5.2.2 (the version bundled in all Ensembl releases prior to 109; updated to 6.2.1 in Ensembl 109). SIFT is **not trained in a supervised sense** — it is a purely unsupervised, sequence-conservation-based method with no labeled training set. It relies entirely on evolutionary conservation patterns from multiple sequence alignments, Dirichlet mixture priors (Bayesian statistical framework), and BLOSUM62 substitution matrix rankings for diversity weighting.
+- **MSA construction:** PSI-BLAST (2 iterations, E-value 0.0001) against UniRef90 to find homologs. Sequences exceeding 90% identity to each other are grouped into consensus sequences. Sequences are progressively added until a target median conservation of 3.0 is reached. Sequences >90% identical to the query are removed before probability calculation to prevent trivially accurate predictions. The alignment is filtered to 30–90% identity range to balance conservation signal.
+- **Database (in VEP v105):** UniRef90 release 2014_11. This is frozen for SIFT v5.2.2 as bundled in Ensembl; it does NOT correspond to the Ensembl 105 release date (Dec 2021). When SIFT was updated to 6.2.1 in Ensembl 109, the database was updated to UniRef90 2022_01, and ~4.99% of variants predicted deleterious by v5.2.2 were reclassified as tolerated.
+- **Key difference from PolyPhen-2:** SIFT is **sequence-only** — it uses no protein structure information. It is also unsupervised (no labeled training data), while PolyPhen-2 is a supervised classifier. SIFT's directionality is inverted relative to PolyPhen: lower SIFT = more damaging, higher PolyPhen = more damaging.
+- **SIFT vs SIFT4G:** VEP v105 uses the original SIFT (v5.2.2), not SIFT4G. SIFT4G (Vaser et al. 2016) replaces PSI-BLAST with GPU-accelerated heuristic Smith-Waterman for ~80x faster homolog search but uses the **identical** core scoring algorithm (Dirichlet mixtures, normalization, 0.05 threshold).
+- **VEP integration:** Same mechanism as PolyPhen — scores are precomputed for every possible single amino acid substitution in the Ensembl human proteome and stored as compressed matrices. VEP performs a lookup, not on-the-fly computation. Ensembl precomputes SIFT for 12 species; the gnomAD context table contains human predictions.
+- **Coverage:** Predictions precomputed for all possible single amino acid substitutions across the Ensembl human proteome. SIFT may fail when no homologs are found in UniRef90 or when alignment diversity is insufficient. Predictions from at least one tool (SIFT or PolyPhen-2) are available for over 95% of human proteins.
+
+---
+
+## Scores Keyed by Genomic Coordinates Only
+
+### CADD
+
+#### Import
+
+- **Score field:** `cadd_score`
+- **Key:** `[locus, alleles]`
+- **Directionality:** Higher = more deleterious
+- **Version:** CADD GRCh38-v1.7 (January 2024). Key additions over v1.6: ESM-1v protein language model, RegSeq regulatory CNN, Zoonomia 241-mammal conservation, Roulette mutability scores, APARENT2 polyadenylation, Ensembl v95 → v110.
+- **Input format:** Tab-separated with `##` comment header
+
+  ```
+  ##CADD GRCh38-v1.7 ...
+  #Chrom  Pos    Ref  Alt  RawScore  PHRED
+  1       10001  T    A    0.767991  7.993
+  ```
+
+- **Score used:** `RawScore` (renamed to `cadd_score`). Rows with undefined scores are filtered out.
+- **Ensembl/VEP version:** Ensembl v110 (July 2023). History: v1.0 used Ensembl v68; v1.5/v1.6 used v95; v1.7 uses v110. v1.7 may be the last version to support GRCh37.
+- **Genome build:** GRCh38 (also available for GRCh37; GRCh38 covers ~79M more bases)
+- **Source:** `gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz`
+
+#### Method
+
+- **Score type:** Raw C-score — direct output of the logistic regression model, representing the likelihood of a variant being simulated (deleterious proxy) vs. observed (neutral proxy). Higher values = more deleterious. No bounded range. The PHRED-scaled score (not used here) ranks against all ~9 billion possible SNVs: a PHRED of 10 = top 10% most deleterious, 20 = top 1%, 30 = top 0.1%.
+- **Model:** L2-regularized logistic regression (scikit-learn), trained on 10 independent models with different random samples of simulated variants; final score is the average (all pairwise correlations >0.99). Originally SVM (v1.0), switched to logistic regression in v1.1+. Not a neural network or gradient boosting model at its core, though it integrates deep learning model outputs (ESM-1v, SpliceAI, MMSplice, RegSeq CNN) as input features.
+- **Training paradigm:** Contrasts ~14.7M human-lineage derived fixed variants (proxy-neutral, from EPO 6-primate alignments, derived allele frequency ≥95%) against ~14.7M simulated de novo mutations (proxy-deleterious, generated via GTR-based model with CpG-specific asymmetric rates, locally estimated at 1 Mb scale). ClinVar and HGMD are NOT used in training — only for benchmarking/validation. The name "Depletion" refers to the observation that deleterious variant classes (e.g., nonsense ~20-fold, missense ~2-fold) are depleted in observed vs. simulated sets.
+- **Annotations/features (v1.7):** ~120 distinct annotation tracks expanding to ~1,100 model features through categorical one-hot encoding and consequence interaction terms. Major categories:
+  - *Conservation:* PhyloP and PhastCons (primate/mammalian/vertebrate), GERP++, background selection score, Zoonomia 241-mammal phyloP/phastCons/UCE/RoCC (NEW in v1.7)
+  - *VEP-derived:* Consequence type (16 categories), gene/transcript info, cDNA/CDS/protein positions, domain annotations, splice distances, amino acid properties (Grantham), PolyPhen-2, SIFT
+  - *Protein language model:* ESM-1v scores for missense, inframe indels, frameshift (NEW in v1.7)
+  - *Splice prediction:* SpliceAI (4 scores), MMSplice (4 scores), dbscSNV (2 scores)
+  - *Regulatory/epigenomic:* ChromHMM states (127-cell and 48-cell models), ENCODE histone marks (H3K27Ac, H3K4Me1, H3K4Me3), DNase, open chromatin, expression
+  - *Regulatory CNN:* RegSeq custom CNN trained on DNase-seq from 7 ENCODE cell lines (NEW in v1.7)
+  - *TF binding:* Overlapping motifs, ChIP-seq peaks, ReMap TF/cell line overlaps
+  - *Mutability:* Roulette mutation rate, extended sequence context, methylation (NEW in v1.7)
+  - *miRNA/UTR:* mirSVR, TargetScan, APARENT2 polyadenylation (NEW in v1.7)
+  - *Sequence context:* GC/CpG content, nucleotide combination, transversion indicator
+  - *Variant density:* SNV frequency in 100/1000/10000 bp windows
+- **Transcript handling:** Not transcript-specific. Uses VEP with `--per_gene` to return one representative transcript per gene. Multiple annotation lines per variant are possible if the variant overlaps multiple genes. Pre-computed whole-genome scores provide a single score per position per allele.
+- **Coverage:** Pre-scored for all ~8.6–9 billion possible SNVs across the human reference genome (3 alt alleles × ~3 billion positions). Indels up to 50 bp supported but not exhaustively pre-scored (gnomAD v4.0 indels available as pre-scored sets). Whole-genome SNV file: ~81 GB (GRCh38 v1.7).
+- **Missing value handling:** Missing annotations imputed to genome-wide averages or zero; Boolean "undefined" indicator variables signal when values are absent (e.g., SIFT/PolyPhen only defined for coding variants).
+
+### GPN-MSA
+
+#### Import
+
+- **Score field:** `gpn_msa_score`
+- **Key:** `[locus, alleles]`
+- **Directionality:** Higher = less deleterious. The score is `log P(alt | context, MSA) - log P(ref | context, MSA)`, so more negative values mean the alternate allele is less likely than the reference, indicating a damaging substitution. **Note:** `constants.py` currently has `HIGHER_IS_LESS_DELETERIOUS = False` for `gpn_msa`, matching `genetics_gym_cleaned`. However, based on the paper and score definition (LLR where more negative = more deleterious), the correct value should be `True`. The original `genetics-gym-final` had `True`, which was correct. This discrepancy is flagged in a comment in `constants.py`.
+- **Input format:** Tab-separated, no header
+
+  ```
+  1    10065    C    A    -0.39
+  1    10065    C    G    -2.76
+  ```
+
+- **Column mapping:** f0=chrom, f1=pos, f2=ref, f3=alt, f4=score
+- **Ensembl version:** Ensembl Release 107 (for the human reference genome sequence only, not gene annotations). GPN-MSA does not use gene annotations; it is a purely genomic/sequence-based model.
+- **Genome build:** GRCh38
+- **Source:** `gs://missense-scoring/GPN-MSA/scores.tsv.bgz`
+
+#### Method
+
+- **Score type:** Log-likelihood ratio (LLR) of alternate vs. reference allele. Computed by masking the variant position in the input sequence, predicting nucleotide probabilities conditioned on surrounding context AND aligned species sequences, then taking `log P(alt) - log P(ref)`. Scores are averaged across forward and reverse complement strands. No bounded range; practically most scores are negative (reference allele is typically most likely). Synonymous variants center around -3 (alternate ~20x less likely than reference). A suggested hard threshold for deleteriousness is around -7.
+- **Model:** GPNRoFormer — a Transformer based on RoFormer (Rotary Position Embeddings), ~86 million parameters. Architecture: 12 hidden layers, 12 attention heads, hidden size 768, intermediate size 3072. Context window of 128 bp. Vocabulary of 6 tokens (A, C, G, T, mask, gap/padding). Successor to the original GPN (Benegas et al. 2023 PNAS), which used a convolutional architecture (ByteNet) on unaligned Arabidopsis sequences.
+- **Input representation:** At each position, the model receives: (a) the human nucleotide token, and (b) a concatenated one-hot encoding of nucleotides from 89 non-human vertebrate species at that aligned position (89 species × 5 states [A, C, G, T, gap] = 445 auxiliary features). The 10 closest primate species (chimpanzee to squirrel monkey) are removed from the 100-way alignment to prevent trivially easy predictions.
+- **Training:** Self-supervised masked language modeling (MLM) on the human genome — entirely unsupervised with NO labeled data. ClinVar, COSMIC, gnomAD, and other variant databases are NOT used during training. 15% of positions are masked; the model predicts masked human nucleotides conditioned on surrounding context and aligned species. Loss is weighted cross-entropy that downweights repetitive elements and upweights conserved elements (using phyloP and phastCons scores). In non-conserved regions, data augmentation randomly replaces the reference nucleotide (probability q=0.5) to guide neutral scoring. Training data: top 5% most conserved 128 bp windows (by 75th percentile phastCons score) plus random 0.1% of remaining windows. Trained on 4 NVIDIA A100 GPUs for ~30,000 iterations (~3.5–4.75 hours). Held-out: chr21 (validation), chr22 (test).
+- **MSA:** UCSC Multiz 100-way vertebrate alignment on hg38. 89 non-human species used (10 closest primates removed). Human reference sequence replaced with Ensembl Release 107 (`Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz`). HuggingFace MSA dataset: `songlab/multiz100way` (89.zarr, ~34 GB compressed).
+- **Coverage:** All ~9 billion possible single nucleotide variants genome-wide — both coding and non-coding regions. This is a DNA-level model with no protein annotations. Inference speed: ~5–25 million variants/hour on 4 A100 GPUs.
+- **Limitations:** May miss human/primate-specific functional sites due to removal of 10 closest primates. Scores systematically favor the most frequent MSA allele. Does not explicitly model phylogenetic relationships between species. Performance on splice-region variants lags behind CADD. Deprecated in favor of GPN-Star (newer model from the same group).
+
+### MPC
+
+#### Import
+
+- **Score field:** `mpc`
+- **Key:** `[locus, alleles]`
+- **Directionality:** Higher = more deleterious
+- **Input format:** Pre-existing Hail Table; read directly with `hl.read_table` (no parse function — the table is already in final format)
+- **gnomAD version:** gnomAD v2.1.1 (125,748 exomes, GRCh37-aligned; lifted over to GRCh38 for our file)
+- **Ensembl version:** Original: GENCODE v19 / Ensembl 75 (GRCh37). The gnomAD v2.1.1 rebuild uses the VEP v105 context table for missense variant enumeration, inheriting Ensembl 105 / GENCODE 39 annotations.
+- **Genome build:** GRCh38 (our file; original ExAC version was GRCh37)
+- **Source:** `gs://asc-v17/mpc_gnomad_2.1.1/mpc_grch38_deduped_with_outliers_2024-04-30.ht`
+
+#### Method
+
+- **Score type:** Composite deleteriousness metric, range 0–5. Computed as `-log10(n_less / gnomad_var_count)`, where `n_less` is the count of common gnomAD variants (AF > 0.1%) with logistic regression fitted scores lower than the variant of interest. Higher values indicate the variant is more extreme relative to common (presumably benign) variation. Thresholds: MPC >= 2 shows 5.79x enrichment in neurodevelopmental disorder cases vs. controls; 72% of de novo missense variants in controls have MPC < 1.
+- **Model:** Logistic regression with the formula: `pop_v_path ~ oe + misbad + oe:misbad + polyphen + oe:polyphen`. Three main features plus two interaction terms:
+  1. **O/E (oe):** Regional observed/expected missense variant ratio (gamma, γ). The fraction of expected rare missense variation actually observed in a sub-genic region. γ ≤ 0.6 = constrained; γ > 0.8 = unconstrained. Capped at 1.0. Expected counts modeled from sequence context, mutation rates (`mu_snp`), and human-macaque divergence, regressed on rare synonymous variants. ~15% of genes show evidence of regional variability in missense constraint.
+  2. **Missense badness (misbad):** Measures the increased deleteriousness of a specific amino acid substitution in constrained regions. Computed by tabulating all possible single-nucleotide amino acid substitutions, calculating the rate of observed substitutions (MAF < 0.1%) in constrained vs. unconstrained regions, then normalizing fold-differences with synonymous changes as floor (= 0) and nonsense as ceiling (= 1). Correlates with BLOSUM (r = -0.64) and Grantham (r = 0.52).
+  3. **PolyPhen-2 (polyphen):** PolyPhen-2 predicted probability score. The specific model (HumDiv vs. HumVar) is not explicitly stated in the paper or code; likely PolyPhen-2 HumDiv given the ExAC/gnomAD VEP pipeline default.
+  - BLOSUM and Grantham scores were tested but did not significantly improve the model and are excluded.
+- **Training labels:** Positive (pathogenic): 402 ClinVar pathogenic/likely pathogenic missense variants in severe haploinsufficient genes (ClinVar July 9, 2015 release, for original ExAC version). Negative (benign): 82,932 common missense variants (MAF > 1%) from ExAC/gnomAD.
+- **Regional breakpoint algorithm:** Exon-based segmentation with amino acid-level refinement. A likelihood ratio test (Poisson model) identifies breakpoints where chi-squared ≥ 10.8 (p < ~0.001) for single breaks, ≥ 13.8 for multiple breaks. Boundaries are refined by testing all amino acid boundaries halfway through bordering exons. Minimum of 16 expected missense variants per section (`MIN_EXP_MIS`). Constrained regions (γ ≤ 0.6) contain 89% of ClinVar pathogenic missense variants despite representing only 14% of coding sequence.
+- **Coverage:** All possible missense variants in canonical transcripts. Original ExAC version: 17,915 canonical transcripts. The gnomAD v2.1.1 rebuild covers a comparable set.
+- **Version history:** Originally computed on ExAC (60,706 exomes, GRCh37, GENCODE v19/Ensembl 75, VEP v81). The GitHub repo (`broadinstitute/regional_missense_constraint`) has been updated to support gnomAD v2.1.1 and v4.1, with GRCh38 support. The repo is marked "WARNING: This repository is under active development!" Our file (`mpc_grch38_deduped_with_outliers_2024-04-30.ht`) is a gnomAD v2.1.1-based rebuild lifted over to GRCh38 (the `asc-v17` bucket prefix suggests it was generated for the Autism Sequencing Consortium v17 analysis). "Deduped with outliers" likely refers to deduplication of variants that map to the same locus after liftover, retaining outlier MPC values.
+- **Publication status:** Samocha et al. 2017 remains a bioRxiv preprint only (doi:10.1101/148353). It has not been formally published in a peer-reviewed journal as of March 2026, though it is widely cited (>500 citations). The gnomAD constraint methodology it underlies has been further developed in subsequent gnomAD papers.
+- **Relationship to gnomAD constraint:** MPC builds on the same observed/expected framework used for gnomAD's gene-level constraint metrics (pLI, LOEUF/oe_mis), but adds sub-genic regional resolution, amino acid substitution identity (missense badness), and PolyPhen-2 prediction. Gene-level pLI/LOEUF measures overall intolerance; MPC provides variant-level deleteriousness within constrained regions.
+
+---
+
+## Scores Keyed by Locus Only
+
+### phyloP
+
+#### Import
+
+- **Score field:** `phylop`
+- **Key:** `[locus]`
+- **Directionality:** Higher = more deleterious (higher conservation = mutation more likely damaging). Note: this is a per-position conservation score, not a per-allele pathogenicity prediction. Positive scores indicate evolutionary conservation (constrained sites where mutations are likely damaging); negative scores indicate acceleration (faster-than-neutral evolution).
+- **Input format:** Pre-existing Hail Table from gnomAD v4.0 in-silico predictors; read directly with `hl.read_table` (no parse function)
+- **gnomAD version:** v4.0 (the phyloP score is distributed as part of gnomAD's in-silico predictor annotations)
+- **Genome build:** GRCh38 (Zoonomia uses GRCh38/hg38 as the human reference)
+- **Source:** `gs://gnomad/v4.0/annotations/in_silico_predictors/gnomad.v4.0.phylop.grch38.ht`
+
+#### Method
+
+- **Score type:** Per-position conservation score (not allele-specific). Keyed by `locus` only — every variant at the same genomic position receives the same phyloP score regardless of the alternative allele.
+- **Method:** phyloP (phylogenetic p-values) uses a likelihood ratio test (LRT) to compare a neutral model against an alternative model at each nucleotide position, then reports −log₁₀(p-value) with sign: positive for conservation (slower-than-neutral substitution rate), negative for acceleration (faster-than-neutral). The implementation uses CONACC mode, which tests for both conservation and acceleration in a single two-sided test.
+- **Alignment:** Zoonomia 241-way mammalian Progressive Cactus alignment. This is a reference-free whole-genome alignment of 241 placental mammal species produced by the Zoonomia Consortium. The Cactus aligner constructs an alignment graph rather than a traditional reference-based MSA, enabling more accurate representation of structural rearrangements. Note: this is NOT the UCSC 100-way vertebrate phyloP (phyloP100way) — it is the newer, mammal-specific 241-way alignment.
+- **Software:** PHAST v1.5 (Phylogenetic Analysis with Space/Time models). The neutral substitution model is REV (general time-reversible), fitted on ancestral repeats (assumed to be neutrally evolving) from each species.
+- **Score range:** −20 to 9.28. The score is capped by the significance floor of the LRT. Highly conserved positions cluster near the upper bound; accelerated positions have negative scores.
+- **Coverage:** The Zoonomia alignment covers the vast majority of the human genome. Christmas et al. 2023 identified ~101 million bases as significantly constrained at FDR < 5%, representing ~3.3% of the genome. The gnomAD v4.0 Hail Table provides pre-computed scores for all positions covered by the alignment.
+- **Note on interpretation for missense variants:** phyloP measures evolutionary conservation at the DNA level, not protein-level variant effects. A high phyloP score at a codon position indicates the site is conserved across 241 mammals, suggesting functional importance — but it does not distinguish between different amino acid substitutions at that position. For missense variant prioritization, phyloP is complementary to protein-level scores (e.g., ESM1b, AlphaMissense) that capture substitution-specific effects.
+
+---
+
+## Score Directionality Quick Reference
+
+| Score | Field(s) | Higher = Less Deleterious? |
+|---|---|---|
+| ESM1b | `esm1b` | Yes |
+| MisFit | `MisFit_D`, `MisFit_S` | No |
+| popEVE | `popEVE` | Yes |
+| popEVE | `EVE` | No |
+| popEVE | `ESM_1v` | Yes |
+| RaSP | `rasp_score` | No |
+| ProteinMPNN | `proteinmpnn_llr` | Yes |
+| CPT | `cpt1_score` | No |
+| AlphaMissense | `AM_score` | No |
+| PrimateAI-3D | `score_PAI3D` | No |
+| REVEL | `revel` | No |
+| PolyPhen | `polyphen_score` | No |
+| SIFT | `sift_score` | Yes |
+| CADD | `cadd_score` | No |
+| GPN-MSA | `gpn_msa_score` | Yes (but `constants.py` currently has `False` — see GPN-MSA section for details) |
+| MPC | `mpc` | No |
+| phyloP | `phylop` | No (per-position conservation; positive = conserved = likely damaging; not allele-specific) |
+
+---
+
+## References
+
+1. **ESM1b:** Brandes N, Goldman G, Wang CH, Ye CJ, Ntranos V. Genome-wide prediction of disease variant effects with a deep protein language model. *Nature Genetics* 55, 1512--1522 (2023). [doi:10.1038/s41588-023-01465-0](https://doi.org/10.1038/s41588-023-01465-0)
+2. **MisFit:** Zhao Y, Lan T, Zhong G, Hagen J, Pan H, Chung WK, Shen Y. A probabilistic graphical model for estimating selection coefficients of nonsynonymous variants from human population sequence data. *Nature Communications* 16, 4670 (2025). [doi:10.1038/s41467-025-59937-2](https://doi.org/10.1038/s41467-025-59937-2)
+3. **RaSP:** Blaabjerg LM, Kassem MM, Good LL, Jonsson N, Cagiada M, Johansson KE, Lindorff-Larsen K, et al. Rapid protein stability prediction using deep learning representations. *eLife* 12:e82593 (2023). [doi:10.7554/eLife.82593](https://doi.org/10.7554/eLife.82593)
+4. **ProteinMPNN:** Dauparas J, Anishchenko I, Bennett N, Baek M, et al. Robust deep learning-based protein sequence design using ProteinMPNN. *Science* 378, 49--56 (2022). [doi:10.1126/science.add2187](https://doi.org/10.1126/science.add2187)
+5. **CPT:** Jagota M, Ye C, Albors C, Rastogi R, Koehl A, Ioannidis N, Song YS. Cross-protein transfer learning substantially improves disease variant prediction. *Genome Biology* 24, 182 (2023). [doi:10.1186/s13059-023-03024-6](https://doi.org/10.1186/s13059-023-03024-6)
+6. **popEVE:** Frazer J, Notin P, Dias M, Gomez A, Min JK, Brock K, Gal Y, Marks DS. Proteome-wide model for human disease genetics. *Nature Genetics* (2025). [doi:10.1038/s41588-025-02400-1](https://doi.org/10.1038/s41588-025-02400-1)
+7. **AlphaMissense:** Cheng J, Novati G, Pan J, Bycroft C, Zemgulyte A, et al. Accurate proteome-wide missense variant effect prediction with AlphaMissense. *Science* 381, eadg7492 (2023). [doi:10.1126/science.adg7492](https://doi.org/10.1126/science.adg7492)
+8. **PrimateAI-3D:** Gao H, Hamp T, Ede J, Schraiber JG, McRae J, Singer-Berk M, et al. The landscape of tolerated genetic variation in humans and primates. *Science* 380, eabn8197 (2023). [doi:10.1126/science.abn8197](https://doi.org/10.1126/science.abn8197)
+9. **REVEL:** Ioannidis NM, Rothstein JH, Pejaver V, Middha S, McDonnell SK, Baheti S, et al. REVEL: An ensemble method for predicting the pathogenicity of rare missense variants. *American Journal of Human Genetics* 99(4), 877--885 (2016). [doi:10.1016/j.ajhg.2016.08.016](https://doi.org/10.1016/j.ajhg.2016.08.016)
+10. **PolyPhen-2:** Adzhubei IA, Schmidt S, Peshkin L, Ramensky VE, Gerasimova A, Bork P, Kondrashov AS, Sunyaev SR. A method and server for predicting damaging missense mutations. *Nature Methods* 7, 248--249 (2010). [doi:10.1038/nmeth0410-248](https://doi.org/10.1038/nmeth0410-248). See also: Adzhubei I, Jordan DM, Sunyaev SR. Predicting functional effect of human missense mutations using PolyPhen-2. *Current Protocols in Human Genetics* Ch. 7, Unit 7.20 (2013). [doi:10.1002/0471142905.hg0720s76](https://doi.org/10.1002/0471142905.hg0720s76)
+11. **SIFT:** Ng PC, Henikoff S. SIFT: Predicting amino acid changes that affect protein function. *Nucleic Acids Research* 31(13), 3812--3814 (2003). [doi:10.1093/nar/gkg509](https://doi.org/10.1093/nar/gkg509). See also: Kumar P, Henikoff S, Ng PC. Predicting the effects of coding non-synonymous variants on protein function using the SIFT algorithm. *Nature Protocols* 4, 1073--1081 (2009). [doi:10.1038/nprot.2009.86](https://doi.org/10.1038/nprot.2009.86)
+12. **CADD:** Kircher M, Witten DM, Jain P, O'Roak BJ, Cooper GM, Shendure J. A general framework for estimating the relative pathogenicity of human genetic variants. *Nature Genetics* 46, 310--315 (2014). [doi:10.1038/ng.2892](https://doi.org/10.1038/ng.2892). See also: Rentzsch P, Witten D, Cooper GM, Shendure J, Kircher M. CADD: predicting the deleteriousness of variants throughout the human genome. *Nucleic Acids Research* 47(D1), D886--D894 (2019). [doi:10.1093/nar/gky1016](https://doi.org/10.1093/nar/gky1016); Rentzsch P, Schubach M, Shendure J, Kircher M. CADD-Splice — improving genome-wide variant effect prediction using deep learning-derived splice scores. *Genome Medicine* 13, 31 (2021). [doi:10.1186/s13073-021-00835-9](https://doi.org/10.1186/s13073-021-00835-9); Schubach M, Maass T, Nazaretyan L, Roner S, Kircher M. CADD v1.7: using protein language models, regulatory CNNs and other nucleotide-level scores to improve genome-wide variant predictions. *Nucleic Acids Research* 52(D1), D1143--D1154 (2024). [doi:10.1093/nar/gkad989](https://doi.org/10.1093/nar/gkad989)
+13. **GPN-MSA:** Benegas G, Albors C, Aw AJ, Ye C, Song YS. A DNA language model based on multispecies alignment predicts the effects of genome-wide variants. *Nature Biotechnology* 43(12), 1960--1965 (2025). [doi:10.1038/s41587-024-02511-w](https://doi.org/10.1038/s41587-024-02511-w). See also (original GPN): Benegas G, Batra SS, Song YS. DNA language models are powerful predictors of genome-wide variant effects. *PNAS* 120(44), e2311219120 (2023). [doi:10.1073/pnas.2311219120](https://doi.org/10.1073/pnas.2311219120)
+14. **MPC:** Samocha KE, Kosmicki JA, Karczewski KJ, O'Donnell-Luria AH, Pierce-Hoffman E, MacArthur DG, Neale BM, Daly MJ. Regional missense constraint improves variant deleteriousness prediction. *bioRxiv* (2017; not peer-reviewed as of March 2026). [doi:10.1101/148353](https://doi.org/10.1101/148353)
+15. **phyloP:** Pollard KS, Hubisz MJ, Rosenbloom KR, Siepel A. Detection of nonneutral substitution rates on mammalian phylogenies. *Genome Research* 20, 110--121 (2010). [doi:10.1101/gr.097857.109](https://doi.org/10.1101/gr.097857.109). See also (Zoonomia alignment): Zoonomia Consortium. A comparative genomics multitool for scientific discovery and conservation. *Nature* 587, 240--245 (2020). [doi:10.1038/s41586-020-2876-6](https://doi.org/10.1038/s41586-020-2876-6); Christmas MJ, Kaplow IM, Genereux DP, et al. Evolutionary constraint and innovation across hundreds of placental mammals. *Science* 380(6643), eabn3943 (2023). [doi:10.1126/science.abn3943](https://doi.org/10.1126/science.abn3943)

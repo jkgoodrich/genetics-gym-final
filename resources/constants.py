@@ -1,3 +1,91 @@
+"""Constants for processing missense scores."""
+
+########################################################################################
+# Top-level fields
+########################################################################################
+ENSEMBL_TRANSCRIPT_ID_FIELD = "enst"
+"""The Ensembl transcript ID field."""
+ENSEMBL_GENE_ID_FIELD = "ensg"
+"""The Ensembl gene ID field."""
+ENSEMBL_PROTEIN_ID_FIELD = "ensp"
+"""The Ensembl protein ID field."""
+GENE_SYMBOL_FIELD = "gene_symbol"
+"""The gene symbol field."""
+AA_POS_FIELD = "aa_pos"
+"""The amino acid position field."""
+AA_REF_FIELD = "aa_ref"
+"""The amino acid reference field."""
+AA_ALT_FIELD = "aa_alt"
+"""The amino acid alternative field."""
+UNIPROT_ENTRY_FIELD = "uniprot_entry"
+"""The UniProt entry field."""
+UNIPROT_ID_FIELD = "uniprot_id"
+"""The UniProt ID field."""
+UNIPROT_ISOFORM_FIELD = "uniprot_isoform"
+"""The UniProt isoform field."""
+
+########################################################################################
+# Key field groups
+########################################################################################
+LOCUS_KEY_FIELDS = ["locus"]
+"""The locus-only key fields (for position-level scores like phyloP)."""
+VARIANT_KEY_FIELDS = ["locus", "alleles"]
+"""The variant key fields."""
+VARIANT_TRANSCRIPT_KEY_FIELDS = [*VARIANT_KEY_FIELDS, ENSEMBL_TRANSCRIPT_ID_FIELD]
+"""The variant transcript key fields."""
+AA_SUBSTITUTION_KEY_FIELDS = [AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD]
+"""The amino acid substitution key fields."""
+AA_SUBSTITUTION_UNIPROT_ENTRY_KEY_FIELDS = [*AA_SUBSTITUTION_KEY_FIELDS, UNIPROT_ENTRY_FIELD]
+"""The amino acid substitution UniProt entry key fields."""
+AA_SUBSTITUTION_UNIPROT_KEY_FIELDS = [*AA_SUBSTITUTION_KEY_FIELDS, UNIPROT_ID_FIELD]
+"""The amino acid substitution UniProt key fields."""
+AA_SUBSTITUTION_UNIPROT_ISOFORM_KEY_FIELDS = [
+    *AA_SUBSTITUTION_KEY_FIELDS, UNIPROT_ISOFORM_FIELD
+]
+"""The amino acid substitution UniProt isoform key fields."""
+AA_SUBSTITUTION_TRANSCRIPT_KEY_FIELDS = [
+    *AA_SUBSTITUTION_KEY_FIELDS,
+    ENSEMBL_TRANSCRIPT_ID_FIELD,
+]
+"""The amino acid substitution UniProt transcript key fields."""
+VARIANT_UNIPROT_TRANSCRIPT_KEY_FIELDS = [
+    *VARIANT_KEY_FIELDS,
+    UNIPROT_ID_FIELD,
+    ENSEMBL_TRANSCRIPT_ID_FIELD,
+]
+"""The variant UniProt transcript key fields."""
+AA_ALT_UNIPROT_TRANSCRIPT_KEY_FIELDS = [
+    AA_POS_FIELD,
+    AA_ALT_FIELD,
+    UNIPROT_ID_FIELD,
+    ENSEMBL_TRANSCRIPT_ID_FIELD,
+]
+"""The amino acid substitution alt UniProt and transcript key fields."""
+LINKER_KEY_FIELDS = [
+    *VARIANT_KEY_FIELDS,
+    *AA_SUBSTITUTION_UNIPROT_KEY_FIELDS,
+    ENSEMBL_TRANSCRIPT_ID_FIELD,
+]
+"""The linker key fields."""
+
+KEY_GROUPS = {
+    "locus": LOCUS_KEY_FIELDS,
+    "variant": VARIANT_KEY_FIELDS,
+    "variant_transcript": VARIANT_TRANSCRIPT_KEY_FIELDS,
+    "variant_uniprot_transcript": VARIANT_UNIPROT_TRANSCRIPT_KEY_FIELDS,
+    "aa_substitution": AA_SUBSTITUTION_KEY_FIELDS,
+    "aa_substitution_transcript": AA_SUBSTITUTION_TRANSCRIPT_KEY_FIELDS,
+    "aa_substitution_uniprot_entry": AA_SUBSTITUTION_UNIPROT_ENTRY_KEY_FIELDS,
+    "aa_substitution_uniprot": AA_SUBSTITUTION_UNIPROT_KEY_FIELDS,
+    "aa_substitution_uniprot_isoform": AA_SUBSTITUTION_UNIPROT_ISOFORM_KEY_FIELDS,
+    "aa_substitution_alt_uniprot_transcript": AA_ALT_UNIPROT_TRANSCRIPT_KEY_FIELDS,
+}
+"""The table key groups."""
+
+########################################################################################
+# Score fields
+########################################################################################
+
 ESM1B_SCORE_FIELD = "esm1b"
 """The ESM1B score field."""
 MISFIT_D_SCORE_FIELD = "MisFit_D"
@@ -32,6 +120,10 @@ AM_SCORE_FIELD = "AM_score"
 """The AlphaMissense score field."""
 AM_CANONICAL_SCORE_FIELD = "AM_score"
 """The AlphaMissense canonical score field."""
+SIFT_SCORE_FIELD = "sift_score"
+"""The SIFT score field."""
+PHYLOP_SCORE_FIELD = "phylop"
+"""The phyloP score field."""
 
 SCORE_FIELDS = {
     "esm1b": [ESM1B_SCORE_FIELD],
@@ -48,8 +140,42 @@ SCORE_FIELDS = {
     "gpn_msa": [GPN_MSA_SCORE_FIELD],
     "am_isos": [AM_SCORE_FIELD],
     "am_canonical": [AM_SCORE_FIELD],
+    "sift": [SIFT_SCORE_FIELD],
+    "phylop": [PHYLOP_SCORE_FIELD],
 }
 """The score fields in each score resource."""
+
+SCORE_KEY_GROUPS = {
+    "esm1b": "aa_substitution_uniprot_isoform",
+    # TODO: This score includes a UniProt ID, likely the canonical UniProt isoform
+    # where there are isoforms. AlphaFold2 (at the time this was done) used the
+    # UniProt 2021_02 release (human proteome structures in AlphaFold DB v1/v2).
+    "misfit": "aa_substitution_alt_uniprot_transcript",
+    # TODO: This score includes a UniProt ID, likely the canonical UniProt isoform
+    # where there are isoforms. AlphaFold2 (at the time this was done) used the
+    # UniProt 2021_02 release (human proteome structures in AlphaFold DB v1/v2).
+    "rasp": "aa_substitution_uniprot",
+    "popeve": "aa_substitution",
+    # TODO: Check this, there isn't really a UniProt ID, but the filename has something
+    # in it that might be able to be mapped to a UniProt ID if it actually matters.
+    # gs://missense-scoring/cpt_all/TYRO_HUMAN.csv.gz. UniProt was downloaded May 2022,
+    # so it could be 2022_01 or 2022_02.
+    "cpt": "aa_substitution_uniprot_entry",
+    "proteinmpnn": "aa_substitution_uniprot",
+    "mpc": "variant",
+    # AlphaMissense uses UniProt 2021_02 (confirmed by Zenodo metadata), GENCODE v32
+    # (GRCh38). Isoforms keyed by transcript + aa substitution (no UniProt ID);
+    # canonical keyed by locus + alleles + uniprot_id + enst.
+    "am_isos": "aa_substitution_transcript",
+    "am_canonical": "variant_uniprot_transcript",
+    "pai3d": "variant_transcript",
+    "polyphen": "variant_transcript",
+    "revel": "variant_transcript",
+    "cadd": "variant",
+    "gpn_msa": "variant",
+    "sift": "variant_transcript",
+    "phylop": "locus",
+}
 
 HIGHER_IS_LESS_DELETERIOUS = {
     "esm1b": {ESM1B_SCORE_FIELD: True},
@@ -67,8 +193,16 @@ HIGHER_IS_LESS_DELETERIOUS = {
     "pai3d": {PAI3D_SCORE_FIELD: False},
     "polyphen": {POLYPHEN_SCORE_FIELD: False},
     "cadd": {CADD_SCORE_FIELD: False},
-    "gpn_msa": {GPN_MSA_SCORE_FIELD: True},
+    # NOTE (genetics-gym-final difference): genetics-gym-final had this as True,
+    # but genetics_gym_cleaned has it as False.
+    "gpn_msa": {GPN_MSA_SCORE_FIELD: False},
     "am_isos": {AM_SCORE_FIELD: False},
     "am_canonical": {AM_SCORE_FIELD: False},
+    # SIFT: scores range 0-1, lower scores predict damaging effect (< 0.05 is damaging).
+    # Higher score = more tolerated = less deleterious.
+    "sift": {SIFT_SCORE_FIELD: True},
+    # phyloP: higher scores indicate more conservation, meaning a mutation is more
+    # likely to be deleterious. Higher score = more deleterious.
+    "phylop": {PHYLOP_SCORE_FIELD: False},
 }
-
+"""Whether higher scores are less deleterious for each score."""
