@@ -20,6 +20,10 @@ UNIPROT_MAPPING_RESOURCES = {
         "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_04.ht"),
         "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_04.ht"),
     },
+    "2022_01": {
+        "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_01.ht"),
+        "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_01.ht"),
+    },
     "2022_02": {
         "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_02.ht"),
         "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_02.ht"),
@@ -82,17 +86,23 @@ ESM1B_PATH = "gs://missense-scoring/esm1b-650m-brandes/proc/*.txt.bgz"
 ESM1B_UNIPROT_ISOFORM_MAPPING_PATH = (
     "gs://gnomad-julia/genetics_gym/resources/esm1b_uniprot_isoform_mapping.txt"
 )
-MISFIT_PATH = "gs://missense-scoring/misfit/raw/MisFit_by_Uniprot/*.txt.gz"
-MISFIT_MAPPING_PATH = "gs://missense-scoring/misfit/raw/geneset_s_gene.txt"
+MISFIT_PATH = "gs://missense-scoring/misfit_2025/MisFit_V1.5_SNV.txt.gz"
+MISFIT_MAPPING_PATH = "gs://missense-scoring/misfit_2025/MisFit_V1.5_S_gene.txt"
 POPEVE_PATH = "gs://missense-scoring/popEVE_ukbb_20250312/*.csv"
 REVEL_PATH = "gs://missense-scoring/revel_with_transcript_ids"
 CPT_PATH = "gs://missense-scoring/cpt_all/*.csv.gz"
-PRIMATEAI3D_PATH = "gs://missense-scoring/primate_ai3d/PrimateAI-3D_scores.csv.bgz"
+PRIMATEAI3D_PATH = "gs://gnomad-julia/genetics_gym/resources/PrimateAI-3D.hg38.txt.gz"
 VEP_ANNOTATED_CONTEXT = vep_context.versions["105"]
 CADD_PATH = "gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz"
 GPN_MSA_PATH = "gs://missense-scoring/GPN-MSA/scores.tsv.bgz"
 AM_ISOFORMS_PATH = (
     "gs://dm_alphamissense/AlphaMissense_isoforms_aa_substitutions.tsv.gz"
+)
+# Protein-level file: all possible single-aa substitutions for 20k UniProt
+# canonical isoforms (216M variants). UniProt accessions, no genomic coords.
+# Columns: uniprot_id, protein_variant, am_pathogenicity, am_class.
+AM_AA_SUBSTITUTIONS_PATH = (
+    "gs://dm_alphamissense/AlphaMissense_aa_substitutions.tsv.gz"
 )
 # NOTE (genetics-gym-final difference): This was named AM_CANONICAL_PATH in
 # genetics-gym-final. Renamed to AM_HG38_PATH for consistency with
@@ -103,7 +113,7 @@ AF2_UNIPROT_ISOFORM_MAPPING = TableResource(
     "gs://genetics-gym-not-public/Emily/af2db_uniprot_final.ht"
 )
 MPC = TableResource(
-    "gs://asc-v17/mpc_gnomad_2.1.1/mpc_grch38_deduped_with_outliers_2024-04-30.ht"
+    "gs://gcp-public-data--gnomad/papers/2026-rmc/gnomad_v4.1.1_mpc.ht"
 )
 RASP = TableResource(
     "gs://nnfc-fdp-konrad-public/RaSP/rasp_preds_alphafold_UP000005640_9606_HUMAN_v2.ht"

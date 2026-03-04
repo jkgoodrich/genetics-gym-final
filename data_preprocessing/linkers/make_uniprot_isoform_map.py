@@ -34,6 +34,9 @@ UNIPROT_DAT_PATH = {
     "2021_04": {
         "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2021_04/uniprot_trembl.dat.gz"
     },
+    "2022_01": {
+        "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_01/uniprot_trembl.dat.gz"
+    },
     "2022_02": {
         "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_02/uniprot_trembl.dat.gz"
     },
@@ -52,6 +55,10 @@ UNIPROT_INPUT_PATH = {
         "sprot": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2021_04/uniprot_sprot.xml.gz",
         "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2021_04/uniprot_trembl_human.dat.gz",
     },
+    "2022_01": {
+        "sprot": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_01/uniprot_sprot.xml.gz",
+        "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_01/uniprot_trembl_human.dat.gz",
+    },
     "2022_02": {
         "sprot": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_02/uniprot_sprot.xml.gz",
         "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_02/uniprot_trembl_human.dat.gz",
@@ -65,6 +72,7 @@ UNIPROT_ISOFORM_FASTA_PATH = {
     "2021_02": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2021_02/uniprot_sprot_varsplic.fasta.gz",
     "2021_03": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2021_03/uniprot_sprot_varsplic.fasta.gz",
     "2021_04": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2021_04/uniprot_sprot_varsplic.fasta.gz",
+    "2022_01": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_01/uniprot_sprot_varsplic.fasta.gz",
     "2022_02": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2022_02/uniprot_sprot_varsplic.fasta.gz",
     "2025_10": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-only2025_10/uniprot_sprot_varsplic.fasta.gz",
 }
@@ -81,6 +89,10 @@ UNIPROT_MAPPING_PATH = {
         "sprot": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_04.ht",
         "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_04.ht",
     },
+    "2022_01": {
+        "sprot": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_01.ht",
+        "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_01.ht",
+    },
     "2022_02": {
         "sprot": "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_02.ht",
         "trembl": "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_02.ht",
@@ -96,82 +108,180 @@ UNIPROT_XML_TAG_PREFIX = {
     "2021_02": "{http://uniprot.org/uniprot}",
     "2021_03": "{http://uniprot.org/uniprot}",
     "2021_04": "{http://uniprot.org/uniprot}",
+    "2022_01": "{http://uniprot.org/uniprot}",
     "2022_02": "{http://uniprot.org/uniprot}",
     "2025_10": "{https://uniprot.org/uniprot}",
 }
 
 
-def extract_human_dat(gcs_input_path: str, gcs_output_path: str):
+def _install_pigz():
+    """Try to install pigz via apt-get."""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["sudo", "apt-get", "install", "-y", "pigz"],
+            capture_output=True, text=True, timeout=60,
+        )
+        if result.returncode == 0:
+            logger.info("Installed pigz successfully")
+            return True
+        logger.warning(f"apt-get install pigz failed: {result.stderr}")
+    except Exception as e:
+        logger.warning(f"Could not install pigz: {e}")
+    return False
+
+
+def _find_decompressor():
+    """Return best available decompressor: pigz > gzip."""
+    import subprocess
+    for cmd in ["pigz", "gzip"]:
+        try:
+            subprocess.run([cmd, "--version"], capture_output=True, check=True)
+            return cmd
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            continue
+    return None
+
+
+def extract_human_dat(
+    gcs_input_path: str,
+    gcs_output_path: str,
+    local_input_path: Optional[str] = None,
+):
     """
-    Extract the human entries from a DAT file.
-    
+    Extract the human entries from a gzipped UniProt DAT file.
+
+    Uses pigz for parallel decompression/compression when available (installed
+    automatically via apt-get if missing). Falls back to system gzip, which is
+    still faster than Python's gzip module. Skips buffering non-human entries
+    to save memory (~95%+ of TrEMBL is non-human).
+
     :param gcs_input_path: The path to the input DAT file in GCS.
     :param gcs_output_path: The path to the output DAT file in GCS.
-    :return: None.
+    :param local_input_path: Optional path to a local copy of the input file
+        (skips the GCS download if provided).
     """
     import subprocess
-    
-    logger.info("Copying gzipped DAT file from GCS to local disk using gsutil...")
-    local_file_file = tempfile.NamedTemporaryFile(delete=False, suffix=".dat.gz")
-    local_file_path = local_file_file.name
-    local_file_file.close()
 
-    local_output_file_file = tempfile.NamedTemporaryFile(delete=False, suffix=".dat.gz")
-    local_output_file_path = local_output_file_file.name
-    local_output_file_file.close()
-    
-    logger.info(f"Running: gsutil cp {gcs_input_path} {local_file_path}")
+    # --- Download input if not already local ---
+    if local_input_path and os.path.exists(local_input_path):
+        local_file_path = local_input_path
+        logger.info(f"Using existing local file: {local_file_path}")
+    else:
+        local_file = tempfile.NamedTemporaryFile(delete=False, suffix=".dat.gz")
+        local_file_path = local_file.name
+        local_file.close()
+        logger.info(f"Running: gsutil cp {gcs_input_path} {local_file_path}")
+        result = subprocess.run(
+            ["gsutil", "cp", gcs_input_path, local_file_path],
+            capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"gsutil cp failed: {result.stderr}\nstdout: {result.stdout}"
+            )
+
+    local_output = tempfile.NamedTemporaryFile(delete=False, suffix=".dat.gz")
+    local_output_path = local_output.name
+    local_output.close()
+
+    input_size = os.path.getsize(local_file_path)
+    logger.info(f"Input file size: {input_size / (1024**3):.2f} GB")
+
+    # --- Find best decompressor ---
+    decompressor = _find_decompressor()
+    if decompressor != "pigz":
+        logger.info("pigz not found, attempting to install...")
+        if _install_pigz():
+            decompressor = "pigz"
+    if decompressor is None:
+        raise RuntimeError("Neither pigz nor gzip found on PATH")
+
+    compressor = "pigz" if decompressor == "pigz" else "gzip"
+    logger.info(f"Using {decompressor} for decompression, {compressor} for compression")
+
+    # --- Stream-filter human entries ---
+    decompress = subprocess.Popen(
+        [decompressor, "-dc", local_file_path],
+        stdout=subprocess.PIPE,
+        bufsize=4 * 1024 * 1024,
+    )
+    out_fh = open(local_output_path, "wb")
+    compress = subprocess.Popen(
+        [compressor],
+        stdin=subprocess.PIPE,
+        stdout=out_fh,
+        bufsize=4 * 1024 * 1024,
+    )
+    infile = decompress.stdout
+    outfile = compress.stdin
+
+    n_entries = 0
+    n_human = 0
+    buf = []
+    is_human = False
+    skip = False
+
+    for line in infile:
+        if line.startswith(b"//"):
+            if is_human:
+                buf.append(line)
+                outfile.write(b"".join(buf))
+                n_human += 1
+            n_entries += 1
+            if n_entries % 5_000_000 == 0:
+                logger.info(f"Processed {n_entries:,} entries, {n_human:,} human")
+            buf = []
+            is_human = False
+            skip = False
+            continue
+
+        if skip:
+            continue
+
+        if line.startswith(b"OS   "):
+            os_value = line[5:].strip()
+            if os_value.startswith(b"Homo sapiens"):
+                is_human = True
+            else:
+                skip = True
+                buf = []
+                continue
+
+        buf.append(line)
+
+    if buf and is_human:
+        outfile.write(b"".join(buf))
+        n_human += 1
+
+    outfile.close()
+    compress.wait()
+    decompress.wait()
+    out_fh.close()
+
+    logger.info(f"Done. {n_human:,} human entries out of {n_entries:,} total")
+
+    output_size = os.path.getsize(local_output_path)
+    logger.info(f"Output file size: {output_size / (1024**3):.4f} GB")
+
+    # --- Upload to GCS ---
+    logger.info(f"Running: gsutil cp {local_output_path} {gcs_output_path}")
     result = subprocess.run(
-        ["gsutil", "cp", gcs_input_path, local_file_path],
-        capture_output=True,
-        text=True,
+        ["gsutil", "cp", local_output_path, gcs_output_path],
+        capture_output=True, text=True,
     )
     if result.returncode != 0:
         raise RuntimeError(
             f"gsutil cp failed: {result.stderr}\nstdout: {result.stdout}"
         )
-    #local_file_path = "uniprot_trembl.dat.gz"
-    #local_output_file_path = "uniprot_trembl_human.dat.gz"
-    with gzip.open(local_file_path, "rb") as file, gzip.open(local_output_file_path, mode="wb") as o:
-        current_entry_lines = []
-        is_human = False
-        for line in file:
-            if line.startswith(b'//'):
-                if is_human:
-                    current_entry_lines.append(line)
-                    o.write(b''.join(current_entry_lines))
-                current_entry_lines = []
-                is_human = False
-            if line.startswith(b'OS   '):
-                # Organism species line - check if human
-                # Only match "Homo sapiens" as the organism name (not "Human" in descriptions)
-                os_value = line[5:].strip()  # Remove "OS   " prefix
-                if os_value.startswith(b"Homo sapiens"):
-                    is_human = True
-            current_entry_lines.append(line)
 
-    if current_entry_lines and is_human:
-        o.write(b''.join(current_entry_lines))
+    logger.info(f"Finished extracting human entries to {gcs_output_path}")
 
-    o.close()
-
-    logger.info(f"Running: gsutil cp {local_output_file_path} {gcs_output_path}")
-    result = subprocess.run(
-        ["gsutil", "cp", local_output_file_path, gcs_output_path],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"gsutil cp failed: {result.stderr}\nstdout: {result.stdout}"
-        )
-
-    logger.info(f"Finished extracting human entries from {gcs_input_path} to {gcs_output_path}")
-
-    logger.info(f"Cleaning up temporary local files: {local_file_path} and {local_output_file_path}")
-    os.remove(local_file_path)
-    os.remove(local_output_file_path)
-    logger.info(f"Temporary local files cleaned up")
+    # --- Cleanup ---
+    if local_input_path is None or local_file_path != local_input_path:
+        os.remove(local_file_path)
+    os.remove(local_output_path)
+    logger.info("Temporary local files cleaned up")
 
 
 ########################################################################################
@@ -1949,9 +2059,9 @@ def main(args):
         if not args.release in UNIPROT_DAT_PATH:
             raise ValueError(f"Release {args.release} not found in UNIPROT_DAT_PATH")
         extract_human_dat(
-            #"",
-            UNIPROT_DAT_PATH[args.release]["trembl"], 
-            UNIPROT_INPUT_PATH[args.release]["trembl"]
+            UNIPROT_DAT_PATH[args.release]["trembl"],
+            UNIPROT_INPUT_PATH[args.release]["trembl"],
+            local_input_path=args.local_input_path,
         )
         logger.info(f"Finished extracting human DAT file for release {args.release}")
     
@@ -2036,6 +2146,14 @@ if __name__ == "__main__":
         "--extract-human-dat",
         help="Extract human DAT file.",
         action="store_true",
+    )
+    parser.add_argument(
+        "--local-input-path",
+        help=(
+            "Path to a local copy of the TrEMBL DAT file on the driver node "
+            "(skips GCS download). E.g. /home/user/uniprot_trembl.dat.gz"
+        ),
+        default=None,
     )
     parser.add_argument(
         "--make-mappings", 

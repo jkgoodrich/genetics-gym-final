@@ -150,7 +150,7 @@ SCORE_KEY_GROUPS = {
     # TODO: This score includes a UniProt ID, likely the canonical UniProt isoform
     # where there are isoforms. AlphaFold2 (at the time this was done) used the
     # UniProt 2021_02 release (human proteome structures in AlphaFold DB v1/v2).
-    "misfit": "aa_substitution_alt_uniprot_transcript",
+    "misfit": "aa_substitution_uniprot_transcript",
     # TODO: This score includes a UniProt ID, likely the canonical UniProt isoform
     # where there are isoforms. AlphaFold2 (at the time this was done) used the
     # UniProt 2021_02 release (human proteome structures in AlphaFold DB v1/v2).
@@ -162,7 +162,8 @@ SCORE_KEY_GROUPS = {
     # so it could be 2022_01 or 2022_02.
     "cpt": "aa_substitution_uniprot_entry",
     "proteinmpnn": "aa_substitution_uniprot",
-    "mpc": "variant",
+    # v4.1.1 MPC HT (gs://gcp-public-data--gnomad/papers/2026-rmc/) is transcript-level.
+    "mpc": "variant_transcript",
     # AlphaMissense uses UniProt 2021_02 (confirmed by Zenodo metadata), GENCODE v32
     # (GRCh38). Isoforms keyed by transcript + aa substitution (no UniProt ID);
     # canonical keyed by locus + alleles + uniprot_id + enst.

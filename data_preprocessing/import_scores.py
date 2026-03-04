@@ -8,6 +8,7 @@ from resources.constants import (
     AA_ALT_FIELD,
     AA_POS_FIELD,
     AA_REF_FIELD,
+    AM_SCORE_FIELD,
     ENSEMBL_GENE_ID_FIELD,
     ENSEMBL_PROTEIN_ID_FIELD,
     ENSEMBL_TRANSCRIPT_ID_FIELD,
@@ -15,16 +16,20 @@ from resources.constants import (
     ESM_1V_SCORE_FIELD,
     GENE_SYMBOL_FIELD,
     KEY_GROUPS,
+    PAI3D_SCORE_FIELD,
     PHYLOP_SCORE_FIELD,
     POLYPHEN_SCORE_FIELD,
+    POPEVE_SCORE_FIELD,
     SCORE_FIELDS,
     SCORE_KEY_GROUPS,
     SIFT_SCORE_FIELD,
+    UNIPROT_ENTRY_FIELD,
     UNIPROT_ID_FIELD,
     UNIPROT_ISOFORM_FIELD,
 )
 from resources.resources import (
     AF2_UNIPROT_ISOFORM_MAPPING,
+    AM_AA_SUBSTITUTIONS_PATH,
     AM_HG38_PATH,
     AM_ISOFORMS_PATH,
     CADD_PATH,
@@ -82,8 +87,10 @@ def import_score(
     :param rename_fields: The fields to rename.
     :param key_by_fields: The fields to key by.
     :param select_fields: The fields to select.
-    :param naive_coalesce_partitions: The number of partitions to coalesce to.
-    :param repartition_partitions: The number of partitions to repartition to.
+    :param naive_coalesce_partitions: The number of partitions to coalesce to 
+        (before parse).
+    :param repartition_partitions: The number of partitions to repartition to after
+        key_by and select (controls the final output partition count).
     :return: A Hail Table with the score.
     """
     if import_func is None:
@@ -91,16 +98,16 @@ def import_score(
 
     ht = import_func(path, **(import_args or {}))
 
+    if naive_coalesce_partitions is not None:
+        ht = ht.naive_coalesce(naive_coalesce_partitions)
+
+    ht = ht.cache()
+
     if parse_func is not None:
         ht = parse_func(ht, **(parse_args or {}))
 
     if rename_fields is not None:
         ht = ht.rename(rename_fields)
-
-    if repartition_partitions is not None:
-        ht = ht.repartition(repartition_partitions, shuffle=True)
-    elif naive_coalesce_partitions is not None:
-        ht = ht.naive_coalesce(naive_coalesce_partitions)
 
     if key_by_fields is not None:
         # Use new shuffle method to prevent shuffle errors.
@@ -110,6 +117,13 @@ def import_score(
 
     if select_fields is not None:
         ht = ht.select(*select_fields)
+
+    if repartition_partitions is not None:
+        # Use new shuffle here too — Spark's default shuffle is indeterminate
+        # and can cause "ResultStage cannot be rolled back" failures on retry.
+        hl._set_flags(use_new_shuffle="1")
+        ht = ht.repartition(repartition_partitions, shuffle=True)
+        hl._set_flags(use_new_shuffle=None)
 
     return ht
 
@@ -189,9 +203,10 @@ def validate_esm1b_uniprot_mapping(esm1b_ht: hl.Table) -> hl.Table:
     Validate the ESM1B UniProt isoform mapping by comparing sequence lengths.
 
     For each unique ESM1B protein, the max amino acid position is used as a proxy
-    for sequence length and compared against the sequence length from the UniProt
-    2021_04 sprot HT (the release used for ESM1B scoring). A match confirms the
-    correct isoform was identified.
+    for sequence length and compared against the sequence length from the combined
+    UniProt 2021_04 sprot + trembl HT (the release used for ESM1B scoring). ESM1B
+    includes both Swiss-Prot and TrEMBL entries. A match confirms the correct
+    isoform was identified.
 
     The UniProt HT is keyed by its ``id`` field, which directly corresponds to
     ESM1B's raw ``uniprot`` field: bare accession for canonical isoforms, full
@@ -222,17 +237,28 @@ def validate_esm1b_uniprot_mapping(esm1b_ht: hl.Table) -> hl.Table:
         UNIPROT_ISOFORM_FIELD,
     ).aggregate(max_aa_pos=hl.agg.max(esm1b_ht[AA_POS_FIELD]))
 
-    # Key UniProt HT by 'id', which matches ESM1B's raw 'uniprot' field.
-    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht().key_by("id")
+    # ESM1B includes both Swiss-Prot and TrEMBL entries from UniProt 2021_04.
+    # Select only needed fields before union to avoid schema differences
+    # (protein_existence int32 vs str, features.start/end int32 vs str).
+    # Key by 'id', which matches ESM1B's raw 'uniprot' field.
+    _select = ["id", "sequence"]
+    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht().select(*_select).union(
+        UNIPROT_MAPPING_RESOURCES["2021_04"]["trembl"].ht().select(*_select)
+    ).key_by("id")
 
     protein_ht = protein_ht.annotate(
         # Whether parse_esm1b resolved a bare accession to a canonical isoform ID.
-        resolved=(
-            protein_ht.original_uniprot_isoform_id != protein_ht[UNIPROT_ISOFORM_FIELD]
-        ),
-        # Sequence length of the matched UniProt entry.
+        # Bare accessions (e.g. "O75030") don't contain "-"; isoform IDs
+        # (e.g. "O75030-2") do. So ~contains("-") correctly identifies entries
+        # that were resolved (bare accession → canonical isoform ID with "-1").
+        # Using contains() rather than string != to guarantee BooleanExpression
+        # (Hail's string != can return Int32, causing filter type errors).
+        resolved=~protein_ht.original_uniprot_isoform_id.contains("-"),
+        # Look up by the resolved isoform ID, not the original bare accession.
+        # The UniProt HT is keyed by isoform ID (e.g. "O75030-1"), so bare
+        # accessions like "O75030" will not match — only the resolved form will.
         uniprot_seq_len=hl.len(
-            uniprot_ht[protein_ht.original_uniprot_isoform_id].sequence
+            uniprot_ht[protein_ht[UNIPROT_ISOFORM_FIELD]].sequence
         ),
     )
     protein_ht = protein_ht.annotate(
@@ -243,80 +269,200 @@ def validate_esm1b_uniprot_mapping(esm1b_ht: hl.Table) -> hl.Table:
     return protein_ht.key_by("original_uniprot_isoform_id")
 
 
-def log_esm1b_validation_summary(validation_ht: hl.Table) -> None:
+def log_uniprot_validation_summary(
+    ht: hl.Table,
+    score_name: str,
+    query_reasons: bool = False,
+) -> None:
     """
-    Log summary statistics from ``validate_esm1b_uniprot_mapping``.
+    Log summary statistics from a UniProt isoform mapping validation table.
 
-    :param validation_ht: Output of ``validate_esm1b_uniprot_mapping``.
+    Works with the output of ``validate_esm1b_uniprot_mapping``,
+    ``validate_misfit_uniprot_mapping``, or ``validate_rasp_uniprot_mapping``
+    (any table with ``resolved``, ``uniprot_found``, and ``seq_len_match`` boolean
+    fields, keyed by a UniProt accession field).
+
+    :param ht: Validation Hail Table.
+    :param score_name: Name of the score (used in log messages).
+    :param query_reasons: If True, query the UniProt API for problematic entries
+        (not found or sequence length mismatch) and annotate with status information
+        explaining why they may not match (deleted, merged, sequence updated, etc.).
+        Requires network access and adds one API call per unique problematic ID.
     """
-    validation_ht = validation_ht.cache()
-    n_total = validation_ht.count()
-    n_resolved = validation_ht.filter(validation_ht.resolved).count()
-    n_found = validation_ht.filter(validation_ht.uniprot_found).count()
-    n_match = validation_ht.filter(
-        validation_ht.uniprot_found & validation_ht.seq_len_match
-    ).count()
-    n_mismatch = validation_ht.filter(
-        validation_ht.uniprot_found & ~validation_ht.seq_len_match
-    ).count()
-    n_not_found = validation_ht.filter(~validation_ht.uniprot_found).count()
+    # Single aggregation pass for all validation counts.
+    # ESM1b's 'resolved' expression is serialized as Int32 by Hail 0.2.134 during
+    # the key_by shuffle. Compare against 1 (works for both Boolean and Int32).
+    counts = ht.aggregate(
+        hl.struct(
+            n_total=hl.agg.count(),
+            n_resolved=hl.agg.count_where(ht.resolved == 1),
+            n_found=hl.agg.count_where(ht.uniprot_found),
+            n_match=hl.agg.count_where(ht.uniprot_found & ht.seq_len_match),
+            n_mismatch=hl.agg.count_where(ht.uniprot_found & ~ht.seq_len_match),
+            n_not_found=hl.agg.count_where(~ht.uniprot_found),
+        )
+    )
 
-    logger.info(f"ESM1B UniProt mapping validation summary:")
-    logger.info(f"  Total proteins:             {n_total}")
-    logger.info(f"  Resolved bare → isoform ID: {n_resolved}")
-    logger.info(f"  Found in UniProt HT:        {n_found}")
-    logger.info(f"  Sequence length match:      {n_match}")
-    logger.info(f"  Sequence length mismatch:   {n_mismatch}")
-    logger.info(f"  Not found in UniProt HT:    {n_not_found}")
+    logger.info(f"{score_name} UniProt mapping validation summary:")
+    logger.info(f"  Total proteins:             {counts.n_total}")
+    logger.info(f"  Resolved bare → isoform ID: {counts.n_resolved}")
+    logger.info(f"  Found in UniProt HT:        {counts.n_found}")
+    logger.info(f"  Sequence length match:      {counts.n_match}")
+    logger.info(f"  Sequence length mismatch:   {counts.n_mismatch}")
+    logger.info(f"  Not found in UniProt HT:    {counts.n_not_found}")
 
-    if n_mismatch > 0:
-        logger.warning("Sequence length mismatches — possible wrong isoform mapping:")
-        validation_ht.filter(
-            validation_ht.uniprot_found & ~validation_ht.seq_len_match
-        ).show()
+    has_problems = counts.n_mismatch > 0 or counts.n_not_found > 0
 
-    if n_not_found > 0:
-        logger.warning("Proteins not found in UniProt 2021_04 sprot HT:")
-        validation_ht.filter(~validation_ht.uniprot_found).show()
+    if has_problems:
+        problematic_ht = ht.filter(
+            ~ht.uniprot_found
+            | (ht.uniprot_found & ~ht.seq_len_match)
+        )
+
+        if query_reasons:
+            # Lazy import to avoid load-time dependency on requests/linker modules.
+            # 'linkers/' is zipped from data_preprocessing/ so it sits at the top
+            # level of pyfiles.zip alongside 'resources/' and 'gnomad/'.
+            from linkers.make_uniprot_isoform_map import (
+                _collect_reasons_for_ids,
+                _create_reasons_table,
+            )
+
+            problematic_ht = problematic_ht.cache()
+            key_field = list(problematic_ht.key)[0]
+            # CPT is keyed by uniprot_entry (entry name, e.g. "TYRO_HUMAN"), but the
+            # UniProt API requires accession IDs. If uniprot_id is a non-key row field,
+            # use it for API queries instead.
+            row_fields = list(problematic_ht.row)
+            api_id_field = (
+                "uniprot_id"
+                if "uniprot_id" in row_fields and "uniprot_id" != key_field
+                else key_field
+            )
+            logger.info(
+                f"Querying UniProt API for {problematic_ht.count()} problematic "
+                f"{score_name} entries (field: {api_id_field})..."
+            )
+            reasons = _collect_reasons_for_ids(problematic_ht[api_id_field])
+            reasons_ht = _create_reasons_table(reasons, api_id_field)
+
+            problematic_ht = problematic_ht.annotate(
+                uniprot_status=reasons_ht[problematic_ht[api_id_field]]
+            )
+
+        score_key = score_name.lower().replace(" ", "_")
+        problematic_ht = problematic_ht.checkpoint(
+            f"gs://gnomad-julia/genetics_gym/vsm_validation/{score_key}_problematic.ht",
+            overwrite=True,
+        )
+
+        if counts.n_mismatch > 0:
+            msg = f"{score_name}: sequence length mismatches — possible wrong isoform mapping"
+            if query_reasons:
+                msg += " (with UniProt status)"
+            logger.warning(f"{msg}:")
+            problematic_ht.filter(
+                problematic_ht.uniprot_found & ~problematic_ht.seq_len_match
+            ).show()
+
+        if counts.n_not_found > 0:
+            msg = f"{score_name}: proteins not found in UniProt HT"
+            if query_reasons:
+                msg += " (with UniProt status)"
+            logger.warning(f"{msg}:")
+            problematic_ht.filter(~problematic_ht.uniprot_found).show()
 
 
-def parse_misfit(ht: hl.Table, mf_mapping_path: str) -> hl.Table:
+def validate_misfit_uniprot_mapping(misfit_ht: hl.Table) -> hl.Table:
     """
-    Parse the Misfit score.
+    Validate the MisFit UniProt isoform mapping by comparing sequence lengths.
 
-    Original file format (example filename: P06731.txt.gz):
+    For each unique MisFit protein, the max amino acid position is used as a proxy
+    for sequence length and compared against the sequence length from the combined
+    UniProt 2021_04 sprot + trembl HT (the release used for MisFit scoring). A match
+    confirms the correct canonical isoform was identified.
 
-        Uniprot_position    AA_alt    MisFit_D    MisFit_S
-        1                   A         0.688342    0.00124805
-        1                   C         0.999359    0.00388946
-        1                   D         0.918895    0.00289978
+    Output schema:
 
-    Expected `ht` input format:
+        ----------------------------------------
+        Row fields:
+            'uniprot_id': str
+            'uniprot_isoform': str
+            'max_aa_pos': int32
+            'resolved': bool
+            'uniprot_seq_len': int32
+            'uniprot_found': bool
+            'seq_len_match': bool
+        ----------------------------------------
+        Key: ['uniprot_id']
+        ----------------------------------------
 
-        Uniprot_position    AA_alt    MisFit_D    MisFit_S      filename
-        1                   A         0.688342    0.00124805    gs://missense-scoring/misfit/raw/MisFit_by_Uniprot/P06732.txt.gz
-        1                   C         0.999359    0.00388946    gs://missense-scoring/misfit/raw/MisFit_by_Uniprot/P06732.txt.gz
-        1                   D         0.918895    0.00289978    gs://missense-scoring/misfit/raw/MisFit_by_Uniprot/P06732.txt.gz
+    :param misfit_ht: MisFit Hail Table after ``parse_misfit``, containing
+        ``uniprot_id``, ``uniprot_isoform``, and ``aa_pos``.
+    :return: Comparison Hail Table keyed by ``uniprot_id``.
+    """
+    # Summarize per-protein: max aa_pos and the resolved isoform ID.
+    protein_ht = misfit_ht.group_by(
+        UNIPROT_ID_FIELD,
+        UNIPROT_ISOFORM_FIELD,
+    ).aggregate(max_aa_pos=hl.agg.max(misfit_ht[AA_POS_FIELD]))
 
-    `mf_mapping_path` input format:
+    # MisFit uses both sprot and trembl from UniProt 2021_04.
+    # Select only needed fields before union — sprot and trembl have schema
+    # differences in protein_existence (int32 vs str) and features.start/end.
+    _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical", "sequence"]
+    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht().select(*_select).union(
+        UNIPROT_MAPPING_RESOURCES["2021_04"]["trembl"].ht().select(*_select)
+    )
+    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
 
-        UniprotID    GeneID             TranscriptID       Symbol    ProteinID          UniprotEntryName    Strand   Chrom    Length    MisFit_sgene_mis       MisFit_sgene_ptv      logit_s_mean_mis    logit_s_sd_mis    logit_s_mean_ptv     logit_s_sd_ptv
-        Q99972       ENSG00000034971    ENST00000037502    MYOC	     ENSP00000037502	MYOC_HUMAN          -        1        504       0.00581318221561312    0.0028308776672929    -5.141797           1.2674515         -5.86433362960815    2.04042434692383
-        Q13395       ENSG00000059588    ENST00000040877    TARBP1	 ENSP00000040877	TARB1_HUMAN         -        1        1621      0.00281245358145288    0.0042722406797111    -5.8708816          1.5425556         -5.45133543014526    0.815543234348297
-        Q15836       ENSG00000049245    ENST00000054666    VAMP3	 ENSP00000054666	VAMP3_HUMAN         +        1        100       0.014188575286456      0.0020731259137392    -4.241028           1.0843155         -6.17662239074707    1.54537832736969
+    protein_ht = protein_ht.annotate(
+        # Whether parse_misfit resolved a bare accession to a canonical isoform ID.
+        resolved=(
+            protein_ht[UNIPROT_ID_FIELD] != protein_ht[UNIPROT_ISOFORM_FIELD]
+        ),
+        # Sequence length of the matched UniProt entry.
+        uniprot_seq_len=hl.len(
+            canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence
+        ),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    return protein_ht.key_by(UNIPROT_ID_FIELD)
+
+
+def parse_misfit(ht: hl.Table) -> hl.Table:
+    """
+    Parse the MisFit V1.5 score (``MisFit_V1.5_SNV.txt.gz``).
+
+    V1.5 is a single tab-delimited file for all SNVs. Unlike the old per-protein
+    format, all mapping information (UniprotID, TranscriptID, GeneID, Symbol) is
+    embedded in the SNV file — no separate mapping file is needed.
+
+    Input file format:
+
+        Chrom    Pos          Ref    Alt    UniprotID    Symbol    GeneID             TranscriptID       Ensembl_protein_position    Uniprot_position    AA_ref    AA_alt    MisFit_D    MisFit_S
+        1        171635928    C      A      Q99972       MYOC      ENSG00000034971    ENST00000037502    504                         504                 M         I         0.32643     0.000533739
 
     Output schema when run through `import_score` with `get_scores_config()["misfit"]`:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32
-            'aa_alt': str
-            'uniprot_id': str
-            'enst': str
-            'MisFit_D': float64
-            'MisFit_S': float64
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'uniprot_id': str 
+            'enst': str 
+            'locus': locus<GRCh38> 
+            'alleles': array<str> 
+            'uniprot_isoform': str 
+            'MisFit_D': float64 
+            'MisFit_S': float64 
         ----------------------------------------
-        Key: ['aa_pos', 'aa_alt', 'uniprot_id', 'enst']
+        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id', 'enst']
         ----------------------------------------
 
     .. note::
@@ -324,35 +470,51 @@ def parse_misfit(ht: hl.Table, mf_mapping_path: str) -> hl.Table:
         - This score includes both Swiss-Prot and TrEMBL entries.
         - The UniProt release used for this score was 2021_04.
         - Only canonical UniProt isoforms are included.
-        - The filename contains the UniProt ID, which is used to map to the Misfit
-          mapping table.
-        - The TranscriptID column in the Misfit mapping table is the Ensembl transcript
-          ID from Ensembl version XXXX (GENCODE version XXXXX).
+        - Chrom is 1-based without a "chr" prefix; locus is constructed with "chr"
+          prepended.
+        - ``Uniprot_position`` (renamed to ``aa_pos``) is used as the amino acid
+          position; ``Ensembl_protein_position`` may differ and is not retained.
         - The amino acid position is 1-based.
 
     :param ht: The Hail Table to parse.
-    :param mf_mapping_path: The path to the Misfit mapping table.
-    :return: A Hail Table with the Misfit score.
+    :return: A Hail Table with the MisFit score.
     """
-    mf_mapping_ht = hl.import_table(mf_mapping_path)
-    mf_mapping_ht = mf_mapping_ht.select(
+    # MisFit includes mitochondrial variants (Chrom == "MT") which map to
+    # "chrMT" — not a valid GRCh38 contig. Filter them out before locus creation.
+    ht = ht.filter(ht.Chrom != "MT")
+    ht = ht.annotate(
+        locus=hl.locus("chr" + ht.Chrom, ht.Pos, reference_genome="GRCh38"),
+        alleles=[ht.Ref, ht.Alt],
         **{
-            UNIPROT_ID_FIELD: mf_mapping_ht.UniprotID,
-            ENSEMBL_TRANSCRIPT_ID_FIELD: mf_mapping_ht.TranscriptID,
-            ENSEMBL_GENE_ID_FIELD: mf_mapping_ht.GeneID,
-            ENSEMBL_PROTEIN_ID_FIELD: mf_mapping_ht.ProteinID,
-            GENE_SYMBOL_FIELD: mf_mapping_ht.Symbol,
+            UNIPROT_ID_FIELD: ht.UniprotID,
+            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.TranscriptID,
+            ENSEMBL_GENE_ID_FIELD: ht.GeneID,
+            GENE_SYMBOL_FIELD: ht.Symbol,
+        },
+    )
+
+    # MisFit was scored using UniProt 2021_04 (both Swiss-Prot and TrEMBL).
+    # All MisFit entries are canonical isoforms. Map bare uniprot_id to its
+    # canonical isoform_id; fall back to bare accession if not found in HT.
+    # Select only needed fields before union — sprot and trembl have schema
+    # differences in protein_existence (int32 vs str) and features.start/end.
+    _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical"]
+    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht().select(*_select).union(
+        UNIPROT_MAPPING_RESOURCES["2021_04"]["trembl"].ht().select(*_select)
+    )
+    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
+    ht = ht.annotate(
+        **{
+            UNIPROT_ISOFORM_FIELD: hl.coalesce(
+                canonical_ht[ht[UNIPROT_ID_FIELD]].uniprot_isoform_id,
+                ht[UNIPROT_ID_FIELD],
+            )
         }
     )
-    mf_mapping_ht = mf_mapping_ht.key_by(UNIPROT_ID_FIELD)
-
-    ht = ht.transmute(**{UNIPROT_ID_FIELD: ht.filename.split("/")[-1].split("\.")[0]})
-    ht = ht.annotate(**mf_mapping_ht[ht[UNIPROT_ID_FIELD]])
 
     return ht
 
 
-# TODO: Confirm that numbering is all on the same base.
 def parse_popeve(ht: hl.Table) -> hl.Table:
     """
     Parse the popEVE score.
@@ -375,15 +537,15 @@ def parse_popeve(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32
-            'aa_ref': str
-            'aa_alt': str
-            'popEVE': float64
-            'EVE': float64
-            'ESM_1v': float64
-            'NP': str
-            'popped_EVE': float64
-            'popped_ESM_1v': float64
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'popEVE': float64 
+            'EVE': float64 
+            'ESM_1v': float64 
+            'NP': str 
+            'popped_EVE': float64 
+            'popped_ESM_1v': float64 
         ----------------------------------------
         Key: ['aa_pos', 'aa_ref', 'aa_alt']
         ----------------------------------------
@@ -407,6 +569,172 @@ def parse_popeve(ht: hl.Table) -> hl.Table:
     )
 
     return ht
+
+
+def validate_popeve(popeve_ht: hl.Table) -> hl.Table:
+    """
+    Validate the popEVE import by computing per-protein coverage statistics.
+
+    Unlike other scores, popEVE uses RefSeq NP protein IDs rather than UniProt
+    accessions, so no sequence-length check against a UniProt HT is possible.
+    Instead, this groups by ``NP`` and returns variant counts and amino acid
+    position ranges so coverage can be assessed visually.
+
+    :param popeve_ht: The popEVE Hail Table (as read from the checkpoint).
+    :return: A protein-level Hail Table keyed by NP protein ID.
+    """
+    protein_ht = popeve_ht.group_by("NP").aggregate(
+        n_variants=hl.agg.count(),
+        n_missing_score=hl.agg.count_where(
+            hl.is_missing(popeve_ht[POPEVE_SCORE_FIELD])
+        ),
+        min_aa_pos=hl.agg.min(popeve_ht[AA_POS_FIELD]),
+        max_aa_pos=hl.agg.max(popeve_ht[AA_POS_FIELD]),
+    )
+    return protein_ht.key_by("NP")
+
+
+def log_popeve_validation_summary(
+    validation_ht: hl.Table, score_name: str
+) -> None:
+    """
+    Log coverage statistics from the popEVE validation table.
+
+    :param validation_ht: Protein-level validation HT (output of
+        ``validate_popeve``).
+    :param score_name: Name of the score (used in log messages).
+    """
+    validation_ht = validation_ht.cache()
+    n_proteins = validation_ht.count()
+    stats = validation_ht.aggregate(
+        hl.struct(
+            total_variants=hl.agg.sum(validation_ht.n_variants),
+            proteins_with_missing=hl.agg.count_where(
+                validation_ht.n_missing_score > 0
+            ),
+            global_max_aa_pos=hl.agg.max(validation_ht.max_aa_pos),
+        )
+    )
+    logger.info(f"{score_name} coverage validation summary:")
+    logger.info(f"  Total proteins (NP IDs):     {n_proteins}")
+    logger.info(f"  Total variants:              {stats.total_variants}")
+    logger.info(f"  Proteins with missing score: {stats.proteins_with_missing}")
+    logger.info(f"  Global max aa_pos:           {stats.global_max_aa_pos}")
+
+    if stats.proteins_with_missing > 0:
+        logger.warning(f"{score_name}: proteins with missing score values:")
+        validation_ht.filter(validation_ht.n_missing_score > 0).show()
+
+
+def validate_popeve_by_sequence(popeve_ht: hl.Table) -> hl.Table:
+    """
+    Validate the popEVE import by reconstructing per-NP protein amino acid
+    sequences and matching against all UniProt 2021_02 isoforms (canonical
+    and non-canonical).
+
+    For each unique NP protein ID, the amino acid sequence is reconstructed
+    from the imported data by collecting one ``aa_ref`` per ``aa_pos``,
+    sorting by position, and joining the residue characters. Each
+    reconstructed sequence is then looked up in the full UniProt 2021_02
+    sprot + trembl HT (keyed by ``sequence``, all isoforms included).
+
+    .. note::
+
+        The exact UniProt release corresponding to popEVE's RefSeq NP
+        proteins is not known. UniProt 2021_02 is used here for consistency
+        with the other sequence validators. If match rates are low, try
+        other available releases.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'NP': str
+            'max_aa_pos': int32
+            'reconstructed_sequence': str
+            'matched_uniprot_id': str
+            'matched_is_canonical': bool
+            'uniprot_matched': bool
+        ----------------------------------------
+        Key: ['NP']
+        ----------------------------------------
+
+    :param popeve_ht: The popEVE Hail Table (as read from the checkpoint).
+    :return: A protein-level Hail Table keyed by ``NP``.
+    """
+    # Step 1: deduplicate to one aa_ref per (NP, aa_pos).
+    pos_ht = popeve_ht.group_by("NP", AA_POS_FIELD).aggregate(
+        aa_ref=hl.agg.take(popeve_ht[AA_REF_FIELD], 1)[0]
+    )
+
+    # Step 2: per NP, collect (pos, ref) pairs, sort, join into sequence.
+    protein_ht = pos_ht.group_by("NP").aggregate(
+        pairs=hl.agg.collect(
+            hl.struct(pos=pos_ht[AA_POS_FIELD], ref=pos_ht.aa_ref)
+        )
+    )
+    protein_ht = protein_ht.annotate(
+        max_aa_pos=hl.max(protein_ht.pairs.map(lambda x: x.pos)),
+        reconstructed_sequence=hl.str("").join(
+            hl.sorted(protein_ht.pairs, key=lambda x: x.pos).map(lambda x: x.ref)
+        ),
+    ).drop("pairs")
+
+    # Step 3: build UniProt 2021_02 sequence lookup (all isoforms).
+    _select = ["uniprot_id", "isoform_canonical", "sequence"]
+    uniprot_ht = (
+        UNIPROT_MAPPING_RESOURCES["2021_02"]["sprot"].ht().select(*_select).union(
+            UNIPROT_MAPPING_RESOURCES["2021_02"]["trembl"].ht().select(*_select)
+        )
+    ).key_by("sequence")
+
+    # Step 4: look up reconstructed sequence -> UniProt accession + canonical flag.
+    matched = uniprot_ht[protein_ht.reconstructed_sequence]
+    protein_ht = protein_ht.annotate(
+        matched_uniprot_id=matched.uniprot_id,
+        matched_is_canonical=matched.isoform_canonical,
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_matched=hl.is_defined(protein_ht.matched_uniprot_id)
+    )
+    return protein_ht.key_by("NP")
+
+
+def log_popeve_sequence_validation_summary(
+    validation_ht: hl.Table, score_name: str
+) -> None:
+    """
+    Log results from the popEVE sequence-based UniProt validation.
+
+    :param validation_ht: Protein-level validation HT (output of
+        ``validate_popeve_by_sequence``).
+    :param score_name: Name of the score (used in log messages).
+    """
+    validation_ht = validation_ht.cache()
+    n_proteins = validation_ht.count()
+    stats = validation_ht.aggregate(
+        hl.struct(
+            n_matched=hl.agg.count_where(validation_ht.uniprot_matched),
+            n_matched_canonical=hl.agg.count_where(
+                validation_ht.uniprot_matched & validation_ht.matched_is_canonical
+            ),
+            n_matched_non_canonical=hl.agg.count_where(
+                validation_ht.uniprot_matched & ~validation_ht.matched_is_canonical
+            ),
+            n_unmatched=hl.agg.count_where(~validation_ht.uniprot_matched),
+        )
+    )
+
+    logger.info(f"{score_name} sequence -> UniProt validation summary (all isoforms):")
+    logger.info(f"  Total proteins (NP IDs):       {n_proteins}")
+    logger.info(f"  Matched in UniProt 2021_02:    {stats.n_matched}")
+    logger.info(f"    of which canonical:          {stats.n_matched_canonical}")
+    logger.info(f"    of which non-canonical:      {stats.n_matched_non_canonical}")
+    logger.info(f"  Not matched:                   {stats.n_unmatched}")
+
+    if stats.n_unmatched > 0:
+        logger.warning(f"{score_name}: NP proteins with no UniProt sequence match:")
+        validation_ht.filter(~validation_ht.uniprot_matched).show(50)
 
 
 def parse_rasp(ht: hl.Table) -> hl.Table:
@@ -433,11 +761,11 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32
-            'aa_ref': str
-            'aa_alt': str
-            'uniprot_id': str
-            'rasp_score': float64
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'uniprot_id': str 
+            'rasp_score': float64 
         ----------------------------------------
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
         ----------------------------------------
@@ -470,6 +798,195 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
     return ht
 
 
+def validate_rasp_uniprot_mapping(rasp_ht: hl.Table) -> hl.Table:
+    """
+    Validate the RaSP UniProt mapping by comparing sequence lengths.
+
+    For each unique RaSP protein, the max amino acid position is used as a proxy
+    for sequence length and compared against the sequence length from the combined
+    UniProt 2021_02 sprot + trembl HT (the release used for AlphaFold2 DB v2,
+    which RaSP structures are based on). AlphaFold v2 includes both Swiss-Prot and
+    TrEMBL entries. A match confirms the correct protein was identified.
+
+    Unlike ESM1b and MisFit, RaSP uses bare UniProt accessions with no isoform
+    resolution — ``resolved`` is always ``False``.
+
+    .. note::
+
+        Some large proteins (e.g. >1400 residues) will show sequence length
+        mismatches because AlphaFold v2 has a ~1400 residue prediction limit.
+        These are expected and not indicative of wrong mappings.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'uniprot_id': str
+            'max_aa_pos': int32
+            'resolved': bool
+            'uniprot_seq_len': int32
+            'uniprot_found': bool
+            'seq_len_match': bool
+        ----------------------------------------
+        Key: ['uniprot_id']
+        ----------------------------------------
+
+    :param rasp_ht: RaSP Hail Table after ``parse_rasp``, containing
+        ``uniprot_id`` and ``aa_pos``.
+    :return: Comparison Hail Table keyed by ``uniprot_id``.
+    """
+    protein_ht = rasp_ht.group_by(UNIPROT_ID_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(rasp_ht[AA_POS_FIELD])
+    )
+
+    # RaSP uses AlphaFold2 DB v2, which includes both Swiss-Prot and TrEMBL from
+    # UniProt 2021_02. Select only needed fields before union to avoid schema
+    # differences (protein_existence int32 vs str, features.start/end int32 vs str).
+    _select = ["uniprot_id", "isoform_canonical", "sequence"]
+    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_02"]["sprot"].ht().select(*_select).union(
+        UNIPROT_MAPPING_RESOURCES["2021_02"]["trembl"].ht().select(*_select)
+    )
+    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
+
+    protein_ht = protein_ht.annotate(
+        # RaSP uses bare accessions directly — no isoform resolution.
+        resolved=hl.bool(False),
+        uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    return protein_ht.key_by(UNIPROT_ID_FIELD)
+
+
+def validate_proteinmpnn_uniprot_mapping(proteinmpnn_ht: hl.Table) -> hl.Table:
+    """
+    Validate the ProteinMPNN UniProt mapping by comparing sequence lengths.
+
+    For each unique ProteinMPNN protein, the max amino acid position is used as a
+    proxy for sequence length and compared against the sequence length from the
+    combined UniProt 2021_02 sprot + trembl HT (the release used for AlphaFold2 DB
+    v2, which ProteinMPNN structures are based on). ProteinMPNN uses bare UniProt
+    accessions with no isoform resolution — ``resolved`` is always ``False``.
+
+    .. note::
+
+        Some large proteins (>1400 residues) will show sequence length mismatches
+        because AlphaFold v2 has a ~1400 residue prediction limit. These are
+        expected and not indicative of wrong mappings.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'uniprot_id': str
+            'max_aa_pos': int32
+            'resolved': bool
+            'uniprot_seq_len': int32
+            'uniprot_found': bool
+            'seq_len_match': bool
+        ----------------------------------------
+        Key: ['uniprot_id']
+        ----------------------------------------
+
+    :param proteinmpnn_ht: ProteinMPNN Hail Table, containing ``uniprot_id`` and
+        ``aa_pos``.
+    :return: Comparison Hail Table keyed by ``uniprot_id``.
+    """
+    protein_ht = proteinmpnn_ht.group_by(UNIPROT_ID_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(proteinmpnn_ht[AA_POS_FIELD])
+    )
+
+    # ProteinMPNN uses AlphaFold2 DB v2, which includes both Swiss-Prot and TrEMBL
+    # from UniProt 2021_02. Select only needed fields before union to avoid schema
+    # differences (protein_existence int32 vs str, features.start/end int32 vs str).
+    _select = ["uniprot_id", "isoform_canonical", "sequence"]
+    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_02"]["sprot"].ht().select(*_select).union(
+        UNIPROT_MAPPING_RESOURCES["2021_02"]["trembl"].ht().select(*_select)
+    )
+    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
+
+    protein_ht = protein_ht.annotate(
+        # ProteinMPNN uses bare accessions directly — no isoform resolution.
+        resolved=hl.bool(False),
+        uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    return protein_ht.key_by(UNIPROT_ID_FIELD)
+
+
+def validate_cpt_uniprot_mapping(cpt_ht: hl.Table) -> hl.Table:
+    """
+    Validate the CPT UniProt mapping by comparing sequence lengths.
+
+    CPT files are named by UniProt entry name (e.g., TYRO_HUMAN.csv.gz), so the
+    ``uniprot_entry`` field contains entry names rather than accession IDs. This
+    function looks up by ``entry_name`` in the UniProt 2022_02 sprot + trembl HT
+    (the closest available release to CPT's May 2022 download). The resolved
+    ``uniprot_id`` accession is included as a non-key field to support
+    ``--query-reasons`` API lookups.
+
+    .. note::
+
+        The exact UniProt release used for CPT is undocumented. 2022_02 is used
+        as the closest available release to the May 2022 download date. If
+        2022_01 is later available in ``UNIPROT_MAPPING_RESOURCES``, prefer it.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'uniprot_entry': str
+            'uniprot_id': str
+            'max_aa_pos': int32
+            'resolved': bool
+            'uniprot_seq_len': int32
+            'uniprot_found': bool
+            'seq_len_match': bool
+        ----------------------------------------
+        Key: ['uniprot_entry']
+        ----------------------------------------
+
+    :param cpt_ht: CPT Hail Table after ``parse_cpt``, containing ``uniprot_entry``
+        and ``aa_pos``.
+    :return: Comparison Hail Table keyed by ``uniprot_entry``.
+    """
+    protein_ht = cpt_ht.group_by(UNIPROT_ENTRY_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(cpt_ht[AA_POS_FIELD])
+    )
+
+    # CPT was downloaded May 2022 — use 2022_02 as the closest available release.
+    # Select only needed fields before union to avoid schema differences
+    # (protein_existence int32 vs str, features.start/end int32 vs str).
+    _select = ["entry_name", "uniprot_id", "isoform_canonical", "sequence"]
+    uniprot_ht = (
+        UNIPROT_MAPPING_RESOURCES["2022_02"]["sprot"].ht().select(*_select).union(
+            UNIPROT_MAPPING_RESOURCES["2022_02"]["trembl"].ht().select(*_select)
+        )
+    )
+    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("entry_name")
+
+    protein_ht = protein_ht.annotate(
+        # CPT uses entry names directly — no isoform resolution.
+        resolved=hl.bool(False),
+        # Accession ID for --query-reasons API lookups (null if entry not found).
+        uniprot_id=canonical_ht[protein_ht[UNIPROT_ENTRY_FIELD]].uniprot_id,
+        uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ENTRY_FIELD]].sequence),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    return protein_ht.key_by(UNIPROT_ENTRY_FIELD)
+
+
 def parse_cpt(ht: hl.Table) -> hl.Table:
     """
     Parse the CPT score.
@@ -492,11 +1009,11 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32
-            'aa_ref': str
-            'aa_alt': str
-            'uniprot_entry': str
-            'cpt1_score': float64
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'uniprot_entry': str 
+            'cpt1_score': float64 
         ----------------------------------------
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_entry']
         ----------------------------------------
@@ -560,12 +1077,11 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32
-            'aa_ref': str
-            'aa_alt': str
-            'uniprot_id': str
-            'uniprot_isoform': str
-            'proteinmpnn_llr': float64
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'uniprot_id': str 
+            'proteinmpnn_llr': float64 
         ----------------------------------------
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
         ----------------------------------------
@@ -614,10 +1130,10 @@ def parse_revel(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'locus': locus<grch38>
-            'alleles': array<str>
-            'enst': str
-            'revel': float64
+            'locus': locus<GRCh38> 
+            'alleles': array<str> 
+            'enst': str 
+            'revel': float64 
         ----------------------------------------
         Key: ['locus', 'alleles', 'enst']
         ----------------------------------------
@@ -645,58 +1161,290 @@ def parse_revel(ht: hl.Table) -> hl.Table:
 
 def parse_pai3d(ht: hl.Table) -> hl.Table:
     """
-    Parse the PAI3D score.
+    Parse the PrimateAI-3D score.
 
-    Original file format:
+    Full input file columns (tab-separated .txt.gz), 12 columns:
 
-        chr,pos,non_flipped_ref,non_flipped_alt,gene_name,ref_aa,alt_aa,score_PAI3D
-        chr1,69134,A,G,ENST00000335137.4,E,G,0.48945943988859647
-        chr1,69101,A,G,ENST00000335137.4,E,G,0.6441008591651916
-        chr1,69916,A,G,ENST00000335137.4,N,D,0.8164566327631475
+        chr, pos, non_flipped_ref, non_flipped_alt, gene_name,
+        change_position_1based, ref_aa, alt_aa, score_PAI3D,
+        percentile_PAI3D, refseq, prediction
 
-    Expected `ht` input schema:
-
-        chr    pos      non_flipped_ref    non_flipped_alt    gene_name            ref_aa    alt_aa    score_PAI3D
-        chr1   69134    A                  G                  ENST00000335137.4    E         G         0.48945943988859647
-        chr1   69101    A                  G                  ENST00000335137.4    E         G         0.6441008591651916
-        chr1   69916    A                  G                  ENST00000335137.4    N         D         0.8164566327631475
+    Where:
+        - ``gene_name``: Ensembl canonical transcript ID (e.g. ``ENST00000335137.4``)
+        - ``change_position_1based``: 1-based amino acid position
+        - ``ref_aa`` / ``alt_aa``: reference / alternative amino acid
+        - ``score_PAI3D``: pathogenicity score
+        - ``percentile_PAI3D``: genome-wide percentile
 
     Output schema when run through `import_score` with `get_scores_config()["pai3d"]`:
 
         ----------------------------------------
         Row fields:
-            'locus': locus<grch38>
-            'alleles': array<str>
-            'enst': str
-            'aa_ref': str
-            'aa_alt': str
-            'score_PAI3D': float64
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'enst': str 
+            'score_PAI3D': float64 
+            'percentile_PAI3D': float64 
         ----------------------------------------
-        Key: ['locus', 'alleles', 'enst']
+        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
         ----------------------------------------
+
+    .. note::
+
+        Multiple genomic SNVs can encode the same amino acid change (e.g., two
+        different single-nucleotide changes in the same codon). These are
+        deduplicated by grouping on the AA-level key and averaging
+        ``score_PAI3D`` and ``percentile_PAI3D`` across genomic duplicates.
 
     .. note:: genetics-gym-final difference
 
-        The genetics-gym-final version (import_pai3d.py) uses min_partitions=100;
-        this version uses min_partitions=1000. The final version also does not
-        select aa_ref/aa_alt fields in the output.
+        The genetics-gym-final version (import_pai3d.py) keyed by
+        ``[locus, alleles, enst]`` (genomic level) from a pre-processed
+        8-column file. This version keys at the amino-acid substitution level
+        using the full 12-column raw file and deduplicates across genomic
+        synonyms. min_partitions changed from 100 → 1000.
 
     :param ht: The Hail Table to parse.
-    :return: A Hail Table with the PAI3D score.
+    :return: A Hail Table with the PAI3D score, keyed by ``[aa_pos, aa_ref, aa_alt, enst]``.
     """
     ht = ht.annotate(
-        locus=hl.locus(ht.chr, hl.int(ht.pos), "GRCh38"),
-        alleles=[ht.non_flipped_ref, ht.non_flipped_alt],
-        **{ENSEMBL_TRANSCRIPT_ID_FIELD: ht.gene_name.split("\.")[0]},
+        **{
+            AA_POS_FIELD: hl.int(ht.change_position_1based),
+            AA_REF_FIELD: ht.ref_aa,
+            AA_ALT_FIELD: ht.alt_aa,
+            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.gene_name.split("\.")[0],
+        },
         score_PAI3D=hl.float(ht.score_PAI3D),
+        percentile_PAI3D=hl.float(ht.percentile_PAI3D),
+    )
+    # Deduplicate: multiple genomic SNVs can encode the same AA change.
+    # Average scores across genomic duplicates (scores are typically identical
+    # since PAI3D models protein-level effects).
+    ht = ht.group_by(
+        AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD, ENSEMBL_TRANSCRIPT_ID_FIELD
+    ).aggregate(
+        score_PAI3D=hl.agg.mean(ht.score_PAI3D),
+        percentile_PAI3D=hl.agg.mean(ht.percentile_PAI3D),
+    )
+    return ht
+
+
+def validate_pai3d(pai3d_ht: hl.Table) -> hl.Table:
+    """
+    Validate the PrimateAI-3D import by computing per-transcript coverage
+    and completeness statistics.
+
+    Groups by ``enst`` and checks whether each transcript has the expected
+    number of variants (19 × ``max_aa_pos``).
+
+    :param pai3d_ht: The PAI3D Hail Table (as read from the checkpoint).
+    :return: A transcript-level Hail Table keyed by ``enst``.
+    """
+    transcript_ht = pai3d_ht.group_by(ENSEMBL_TRANSCRIPT_ID_FIELD).aggregate(
+        n_variants=hl.agg.count(),
+        n_missing_score=hl.agg.count_where(
+            hl.is_missing(pai3d_ht[PAI3D_SCORE_FIELD])
+        ),
+        min_aa_pos=hl.agg.min(pai3d_ht[AA_POS_FIELD]),
+        max_aa_pos=hl.agg.max(pai3d_ht[AA_POS_FIELD]),
+        min_score=hl.agg.min(pai3d_ht[PAI3D_SCORE_FIELD]),
+        max_score=hl.agg.max(pai3d_ht[PAI3D_SCORE_FIELD]),
+    )
+    transcript_ht = transcript_ht.annotate(
+        expected_variants=19 * transcript_ht.max_aa_pos,
+        incomplete=transcript_ht.n_variants < 19 * transcript_ht.max_aa_pos,
+        score_out_of_range=(transcript_ht.min_score < 0) | (transcript_ht.max_score > 1),
+    )
+    return transcript_ht.key_by(ENSEMBL_TRANSCRIPT_ID_FIELD)
+
+
+def log_pai3d_validation_summary(
+    validation_ht: hl.Table, score_name: str
+) -> None:
+    """
+    Log coverage and completeness statistics from the PAI3D validation table.
+
+    :param validation_ht: Transcript-level validation HT (output of
+        ``validate_pai3d``).
+    :param score_name: Name of the score (used in log messages).
+    """
+    validation_ht = validation_ht.cache()
+    n_transcripts = validation_ht.count()
+    stats = validation_ht.aggregate(
+        hl.struct(
+            total_variants=hl.agg.sum(validation_ht.n_variants),
+            transcripts_with_missing=hl.agg.count_where(
+                validation_ht.n_missing_score > 0
+            ),
+            transcripts_incomplete=hl.agg.count_where(validation_ht.incomplete),
+            transcripts_out_of_range=hl.agg.count_where(
+                validation_ht.score_out_of_range
+            ),
+            global_min_score=hl.agg.min(validation_ht.min_score),
+            global_max_score=hl.agg.max(validation_ht.max_score),
+            global_max_aa_pos=hl.agg.max(validation_ht.max_aa_pos),
+        )
+    )
+    logger.info(f"{score_name} coverage validation summary:")
+    logger.info(f"  Total transcripts (ENST):    {n_transcripts}")
+    logger.info(f"  Total variants:              {stats.total_variants}")
+    logger.info(f"  Transcripts with missing:    {stats.transcripts_with_missing}")
+    logger.info(f"  Incomplete transcripts:      {stats.transcripts_incomplete}")
+    logger.info(f"  Score out of range [0,1]:    {stats.transcripts_out_of_range}")
+    logger.info(
+        f"  Global score range:          "
+        f"{stats.global_min_score:.4f} – {stats.global_max_score:.4f}"
+    )
+    logger.info(f"  Global max aa_pos:           {stats.global_max_aa_pos}")
+
+    if stats.transcripts_with_missing > 0:
+        logger.warning(f"{score_name}: transcripts with missing score values:")
+        validation_ht.filter(validation_ht.n_missing_score > 0).show()
+
+    if stats.transcripts_incomplete > 0:
+        logger.warning(
+            f"{score_name}: transcripts with fewer variants than expected "
+            f"(19 × max_aa_pos):"
+        )
+        validation_ht.filter(validation_ht.incomplete).show(50)
+
+    if stats.transcripts_out_of_range > 0:
+        logger.warning(f"{score_name}: transcripts with scores outside [0, 1]:")
+        validation_ht.filter(validation_ht.score_out_of_range).show()
+
+
+def validate_pai3d_by_sequence(pai3d_ht: hl.Table) -> hl.Table:
+    """
+    Validate the PrimateAI-3D import by reconstructing per-transcript amino
+    acid sequences and matching against all UniProt 2021_02 isoforms
+    (canonical and non-canonical).
+
+    For each unique ENST, the amino acid sequence is reconstructed from the
+    imported data by collecting one ``aa_ref`` per ``aa_pos``, sorting by
+    position, and joining the residue characters. Each reconstructed sequence
+    is then looked up in the full UniProt 2021_02 sprot + trembl HT (keyed
+    by ``sequence``, all isoforms included) to identify which UniProt
+    protein/isoform the transcript encodes.
+
+    .. note::
+
+        The exact UniProt release used by PrimateAI-3D is not documented.
+        UniProt 2021_02 is used here as a reasonable approximation (the same
+        release AlphaMissense and AlphaFold DB v2 used). If match rates are
+        low, try other available releases.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'enst': str
+            'max_aa_pos': int32
+            'reconstructed_sequence': str
+            'matched_uniprot_id': str
+            'matched_is_canonical': bool
+            'uniprot_matched': bool
+        ----------------------------------------
+        Key: ['enst']
+        ----------------------------------------
+
+    :param pai3d_ht: The PAI3D Hail Table (as read from the checkpoint).
+    :return: A transcript-level Hail Table keyed by ``enst``.
+    """
+    # Step 1: deduplicate to one aa_ref per (enst, aa_pos).
+    pos_ht = pai3d_ht.group_by(
+        ENSEMBL_TRANSCRIPT_ID_FIELD, AA_POS_FIELD
+    ).aggregate(
+        aa_ref=hl.agg.take(pai3d_ht[AA_REF_FIELD], 1)[0]
     )
 
-    return ht
+    # Step 2: per enst, collect (pos, ref) pairs, sort, join into sequence.
+    transcript_ht = pos_ht.group_by(ENSEMBL_TRANSCRIPT_ID_FIELD).aggregate(
+        pairs=hl.agg.collect(
+            hl.struct(pos=pos_ht[AA_POS_FIELD], ref=pos_ht.aa_ref)
+        )
+    )
+    transcript_ht = transcript_ht.annotate(
+        max_aa_pos=hl.max(transcript_ht.pairs.map(lambda x: x.pos)),
+        reconstructed_sequence=hl.str("").join(
+            hl.sorted(transcript_ht.pairs, key=lambda x: x.pos).map(lambda x: x.ref)
+        ),
+    ).drop("pairs")
+
+    # Step 3: build UniProt 2021_02 sequence lookup (all isoforms).
+    _select = ["uniprot_id", "isoform_canonical", "sequence"]
+    uniprot_ht = (
+        UNIPROT_MAPPING_RESOURCES["2021_02"]["sprot"].ht().select(*_select).union(
+            UNIPROT_MAPPING_RESOURCES["2021_02"]["trembl"].ht().select(*_select)
+        )
+    ).key_by("sequence")
+
+    # Step 4: look up reconstructed sequence → UniProt accession + canonical flag.
+    matched = uniprot_ht[transcript_ht.reconstructed_sequence]
+    transcript_ht = transcript_ht.annotate(
+        matched_uniprot_id=matched.uniprot_id,
+        matched_is_canonical=matched.isoform_canonical,
+    )
+    transcript_ht = transcript_ht.annotate(
+        uniprot_matched=hl.is_defined(transcript_ht.matched_uniprot_id)
+    )
+    return transcript_ht.key_by(ENSEMBL_TRANSCRIPT_ID_FIELD)
+
+
+def log_pai3d_sequence_validation_summary(
+    validation_ht: hl.Table, score_name: str
+) -> None:
+    """
+    Log results from the PAI3D sequence-based UniProt validation.
+
+    :param validation_ht: Transcript-level validation HT (output of
+        ``validate_pai3d_by_sequence``).
+    :param score_name: Name of the score (used in log messages).
+    """
+    validation_ht = validation_ht.cache()
+    n_transcripts = validation_ht.count()
+    stats = validation_ht.aggregate(
+        hl.struct(
+            n_matched=hl.agg.count_where(validation_ht.uniprot_matched),
+            n_matched_canonical=hl.agg.count_where(
+                validation_ht.uniprot_matched & validation_ht.matched_is_canonical
+            ),
+            n_matched_non_canonical=hl.agg.count_where(
+                validation_ht.uniprot_matched & ~validation_ht.matched_is_canonical
+            ),
+            n_unmatched=hl.agg.count_where(~validation_ht.uniprot_matched),
+        )
+    )
+
+    logger.info(f"{score_name} sequence → UniProt validation summary (all isoforms):")
+    logger.info(f"  Total transcripts (ENST):      {n_transcripts}")
+    logger.info(f"  Matched in UniProt 2021_02:    {stats.n_matched}")
+    logger.info(f"    of which canonical:          {stats.n_matched_canonical}")
+    logger.info(f"    of which non-canonical:      {stats.n_matched_non_canonical}")
+    logger.info(f"  Not matched:                   {stats.n_unmatched}")
+
+    if stats.n_unmatched > 0:
+        logger.warning(f"{score_name}: transcripts with no UniProt sequence match:")
+        validation_ht.filter(~validation_ht.uniprot_matched).show(50)
 
 
 def parse_polyphen(ht: hl.Table) -> hl.Table:
     """
     Parse the Polyphen score.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'locus': locus<GRCh38> 
+            'alleles': array<str> 
+            'enst': str 
+            'ensg': str 
+            'gene_symbol': str 
+            'polyphen_score': float64 
+        ----------------------------------------
+        Key: ['locus', 'alleles', 'enst']
+        ----------------------------------------
 
     .. note::
 
@@ -740,6 +1488,20 @@ def parse_sift(ht: hl.Table) -> hl.Table:
     """
     Parse the SIFT score.
 
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'locus': locus<GRCh38> 
+            'alleles': array<str> 
+            'enst': str 
+            'ensg': str 
+            'gene_symbol': str 
+            'sift_score': float64 
+        ----------------------------------------
+        Key: ['locus', 'alleles', 'enst']
+        ----------------------------------------
+
     .. note::
 
         The SIFT score is pulled from the VEP annotated context table (v105, GENCODE 39),
@@ -769,6 +1531,31 @@ def parse_sift(ht: hl.Table) -> hl.Table:
     )
 
     return ht
+
+
+def parse_mpc(ht: hl.Table) -> hl.Table:
+    """
+    Parse the gnomAD v4.1.1 MPC Hail Table.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'locus': locus<GRCh38> 
+            'alleles': array<str> 
+            'enst': str 
+            'mpc': float64 
+        ----------------------------------------
+        Key: ['locus', 'alleles', 'enst']
+        ----------------------------------------
+
+    The v4.1.1 MPC HT (gs://gcp-public-data--gnomad/papers/2026-rmc/) is keyed by
+    (locus, alleles, transcript) and uses the field name 'transcript' instead of
+    the project-standard 'enst'. This function renames it for consistency.
+
+    Schema: locus (Locus GRCh38), alleles (Array[str]), transcript (str), mpc (float64)
+    """
+    return ht.rename({"transcript": ENSEMBL_TRANSCRIPT_ID_FIELD})
 
 
 def parse_cadd(ht: hl.Table) -> hl.Table:
@@ -838,9 +1625,9 @@ def parse_gpn_msa(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'locus': locus<grch38>
-            'alleles': array<str>
-            'gpn_msa_score': float64
+            'locus': locus<GRCh38> 
+            'alleles': array<str> 
+            'gpn_msa_score': float64 
         ----------------------------------------
         Key: ['locus', 'alleles']
         ----------------------------------------
@@ -882,12 +1669,12 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32
-            'aa_ref': str
-            'aa_alt': str
-            'enst': str
-            'AM_score': float64
-            'enst_orig': str
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'enst': str 
+            'AM_score': float64 
+            'enst_orig': str 
         ----------------------------------------
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
         ----------------------------------------
@@ -919,70 +1706,316 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
     return ht
 
 
+def validate_am_isoforms(am_isos_ht: hl.Table) -> hl.Table:
+    """
+    Validate the AlphaMissense isoforms import by computing per-transcript
+    coverage and completeness statistics.
+
+    Groups by ``enst`` (Ensembl transcript ID, version stripped) and checks
+    whether each transcript has the expected number of variants (19 × protein
+    length). The protein length proxy used is ``max_aa_pos``; expected variants
+    is therefore ``19 * max_aa_pos``.
+
+    :param am_isos_ht: The AM isoforms Hail Table (as read from the checkpoint).
+    :return: A transcript-level Hail Table keyed by ``enst``.
+    """
+    transcript_ht = am_isos_ht.group_by(ENSEMBL_TRANSCRIPT_ID_FIELD).aggregate(
+        n_variants=hl.agg.count(),
+        n_missing_score=hl.agg.count_where(
+            hl.is_missing(am_isos_ht[AM_SCORE_FIELD])
+        ),
+        min_aa_pos=hl.agg.min(am_isos_ht[AA_POS_FIELD]),
+        max_aa_pos=hl.agg.max(am_isos_ht[AA_POS_FIELD]),
+        min_score=hl.agg.min(am_isos_ht[AM_SCORE_FIELD]),
+        max_score=hl.agg.max(am_isos_ht[AM_SCORE_FIELD]),
+    )
+    transcript_ht = transcript_ht.annotate(
+        expected_variants=19 * transcript_ht.max_aa_pos,
+        incomplete=transcript_ht.n_variants < 19 * transcript_ht.max_aa_pos,
+        score_out_of_range=(transcript_ht.min_score < 0) | (transcript_ht.max_score > 1),
+    )
+    return transcript_ht.key_by(ENSEMBL_TRANSCRIPT_ID_FIELD)
+
+
+def log_am_isoforms_validation_summary(
+    validation_ht: hl.Table, score_name: str
+) -> None:
+    """
+    Log coverage and completeness statistics from the AM isoforms validation
+    table.
+
+    :param validation_ht: Transcript-level validation HT (output of
+        ``validate_am_isoforms``).
+    :param score_name: Name of the score (used in log messages).
+    """
+    validation_ht = validation_ht.cache()
+    n_transcripts = validation_ht.count()
+    stats = validation_ht.aggregate(
+        hl.struct(
+            total_variants=hl.agg.sum(validation_ht.n_variants),
+            transcripts_with_missing=hl.agg.count_where(
+                validation_ht.n_missing_score > 0
+            ),
+            transcripts_incomplete=hl.agg.count_where(validation_ht.incomplete),
+            transcripts_out_of_range=hl.agg.count_where(
+                validation_ht.score_out_of_range
+            ),
+            global_min_score=hl.agg.min(validation_ht.min_score),
+            global_max_score=hl.agg.max(validation_ht.max_score),
+            global_max_aa_pos=hl.agg.max(validation_ht.max_aa_pos),
+        )
+    )
+    logger.info(f"{score_name} coverage validation summary:")
+    logger.info(f"  Total transcripts (ENST):    {n_transcripts}")
+    logger.info(f"  Total variants:              {stats.total_variants}")
+    logger.info(f"  Transcripts with missing:    {stats.transcripts_with_missing}")
+    logger.info(f"  Incomplete transcripts:      {stats.transcripts_incomplete}")
+    logger.info(f"  Score out of range [0,1]:    {stats.transcripts_out_of_range}")
+    logger.info(f"  Global score range:          {stats.global_min_score:.4f} – {stats.global_max_score:.4f}")
+    logger.info(f"  Global max aa_pos:           {stats.global_max_aa_pos}")
+
+    if stats.transcripts_with_missing > 0:
+        logger.warning(f"{score_name}: transcripts with missing score values:")
+        validation_ht.filter(validation_ht.n_missing_score > 0).show()
+
+    if stats.transcripts_incomplete > 0:
+        logger.warning(
+            f"{score_name}: transcripts with fewer variants than expected "
+            f"(19 × max_aa_pos):"
+        )
+        validation_ht.filter(validation_ht.incomplete).show(50)
+
+    if stats.transcripts_out_of_range > 0:
+        logger.warning(f"{score_name}: transcripts with scores outside [0, 1]:")
+        validation_ht.filter(validation_ht.score_out_of_range).show()
+
+
+def validate_am_isoforms_by_sequence(am_isos_ht: hl.Table) -> hl.Table:
+    """
+    Validate the AlphaMissense isoforms import by reconstructing per-transcript
+    amino acid sequences and matching against all UniProt 2021_02 isoforms
+    (canonical and non-canonical).
+
+    For each unique ENST, the amino acid sequence is reconstructed from the imported
+    data by collecting one ``aa_ref`` per ``aa_pos`` (all 19 variants at a position
+    share the same ``aa_ref``), sorting by position, and joining the residue
+    characters. Each reconstructed sequence is then looked up in the full UniProt
+    2021_02 sprot + trembl HT (keyed by ``sequence``, all isoforms included) to
+    identify which UniProt protein/isoform the transcript encodes.
+
+    This approach handles the v32→v39 transcript version mismatch: instead of
+    comparing ENST IDs directly, it matches by protein sequence regardless of
+    GENCODE version.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'enst': str
+            'max_aa_pos': int32
+            'reconstructed_sequence': str
+            'matched_uniprot_id': str
+            'matched_is_canonical': bool
+            'uniprot_matched': bool
+        ----------------------------------------
+        Key: ['enst']
+        ----------------------------------------
+
+    :param am_isos_ht: The AM isoforms Hail Table (as read from the checkpoint).
+    :return: A transcript-level Hail Table keyed by ``enst``.
+    """
+    # Step 1: deduplicate to one aa_ref per (enst, aa_pos).
+    # AM isoforms has 19 variants per position (all 20 AAs minus the ref);
+    # aa_ref is identical across all 19 rows at a given position, so take(1) suffices.
+    pos_ht = am_isos_ht.group_by(
+        ENSEMBL_TRANSCRIPT_ID_FIELD, AA_POS_FIELD
+    ).aggregate(
+        aa_ref=hl.agg.take(am_isos_ht[AA_REF_FIELD], 1)[0]
+    )
+
+    # Step 2: per enst, collect all (pos, ref) pairs, sort by position, join into
+    # a single amino acid sequence string.
+    transcript_ht = pos_ht.group_by(ENSEMBL_TRANSCRIPT_ID_FIELD).aggregate(
+        pairs=hl.agg.collect(
+            hl.struct(pos=pos_ht[AA_POS_FIELD], ref=pos_ht.aa_ref)
+        )
+    )
+    transcript_ht = transcript_ht.annotate(
+        max_aa_pos=hl.max(transcript_ht.pairs.map(lambda x: x.pos)),
+        reconstructed_sequence=hl.str("").join(
+            hl.sorted(transcript_ht.pairs, key=lambda x: x.pos).map(lambda x: x.ref)
+        ),
+    ).drop("pairs")
+
+    # Step 3: build a UniProt 2021_02 sequence lookup keyed by sequence.
+    # Include all isoforms (canonical and non-canonical) — AM isoforms covers
+    # non-canonical UniProt isoforms, so restricting to canonical would miss them.
+    _select = ["uniprot_id", "isoform_canonical", "sequence"]
+    uniprot_ht = (
+        UNIPROT_MAPPING_RESOURCES["2021_02"]["sprot"].ht().select(*_select).union(
+            UNIPROT_MAPPING_RESOURCES["2021_02"]["trembl"].ht().select(*_select)
+        )
+    ).key_by("sequence")
+
+    # Step 4: look up reconstructed sequence → UniProt accession + canonical flag.
+    matched = uniprot_ht[transcript_ht.reconstructed_sequence]
+    transcript_ht = transcript_ht.annotate(
+        matched_uniprot_id=matched.uniprot_id,
+        matched_is_canonical=matched.isoform_canonical,
+    )
+    transcript_ht = transcript_ht.annotate(
+        uniprot_matched=hl.is_defined(transcript_ht.matched_uniprot_id)
+    )
+
+    return transcript_ht.key_by(ENSEMBL_TRANSCRIPT_ID_FIELD)
+
+
+def log_am_isoforms_sequence_validation_summary(
+    validation_ht: hl.Table, score_name: str
+) -> None:
+    """
+    Log results from the AM isoforms sequence-based UniProt validation.
+
+    :param validation_ht: Transcript-level validation HT (output of
+        ``validate_am_isoforms_by_sequence``).
+    :param score_name: Name of the score (used in log messages).
+    """
+    validation_ht = validation_ht.cache()
+    n_transcripts = validation_ht.count()
+    stats = validation_ht.aggregate(
+        hl.struct(
+            n_matched=hl.agg.count_where(validation_ht.uniprot_matched),
+            n_matched_canonical=hl.agg.count_where(
+                validation_ht.uniprot_matched & validation_ht.matched_is_canonical
+            ),
+            n_matched_non_canonical=hl.agg.count_where(
+                validation_ht.uniprot_matched & ~validation_ht.matched_is_canonical
+            ),
+            n_unmatched=hl.agg.count_where(~validation_ht.uniprot_matched),
+        )
+    )
+
+    logger.info(f"{score_name} sequence → UniProt validation summary (all isoforms):")
+    logger.info(f"  Total transcripts (ENST):      {n_transcripts}")
+    logger.info(f"  Matched in UniProt 2021_02:    {stats.n_matched}")
+    logger.info(f"    of which canonical:          {stats.n_matched_canonical}")
+    logger.info(f"    of which non-canonical:      {stats.n_matched_non_canonical}")
+    logger.info(f"  Not matched:                   {stats.n_unmatched}")
+
+    if stats.n_unmatched > 0:
+        logger.warning(f"{score_name}: transcripts with no UniProt sequence match:")
+        validation_ht.filter(~validation_ht.uniprot_matched).show(50)
+
+
+def validate_am_canonical_uniprot_mapping(am_canonical_ht: hl.Table) -> hl.Table:
+    """
+    Validate the AlphaMissense canonical UniProt mapping by comparing sequence lengths.
+
+    For each unique UniProt accession in the AM canonical table, the max amino acid
+    position is used as a proxy for sequence length and compared against the sequence
+    length from the UniProt 2021_02 Swiss-Prot HT (the release used by AlphaMissense,
+    confirmed by Zenodo metadata). AM canonical covers ~20,000 canonical isoforms,
+    expected to be entirely Swiss-Prot. TrEMBL is also unioned in case any entries
+    are present.
+
+    AM canonical uses bare UniProt accessions (e.g. ``Q8NH21``) with no isoform
+    suffix — ``resolved`` is always ``False``.
+
+    Output schema:
+
+        ----------------------------------------
+        Row fields:
+            'uniprot_id': str
+            'max_aa_pos': int32
+            'resolved': bool
+            'uniprot_seq_len': int32
+            'uniprot_found': bool
+            'seq_len_match': bool
+        ----------------------------------------
+        Key: ['uniprot_id']
+        ----------------------------------------
+
+    :param am_canonical_ht: AM canonical Hail Table after ``parse_am_canonical``,
+        containing ``uniprot_id`` and ``aa_pos``.
+    :return: Comparison Hail Table keyed by ``uniprot_id``.
+    """
+    protein_ht = am_canonical_ht.group_by(UNIPROT_ID_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(am_canonical_ht[AA_POS_FIELD])
+    )
+
+    # AlphaMissense uses UniProt 2021_02 (confirmed by Zenodo metadata). Union
+    # sprot + trembl; select only needed fields to avoid schema mismatches.
+    _select = ["uniprot_id", "isoform_canonical", "sequence"]
+    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_02"]["sprot"].ht().select(*_select).union(
+        UNIPROT_MAPPING_RESOURCES["2021_02"]["trembl"].ht().select(*_select)
+    )
+    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
+
+    protein_ht = protein_ht.annotate(
+        # AM canonical uses bare accessions directly — no isoform resolution.
+        resolved=hl.bool(False),
+        uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    return protein_ht.key_by(UNIPROT_ID_FIELD)
+
+
 def parse_am_canonical(ht: hl.Table) -> hl.Table:
     """
-    Parse the AlphaMissense canonical score.
+    Parse the AlphaMissense canonical amino-acid substitution score.
 
-    Original file format:
+    Uses ``AlphaMissense_aa_substitutions.tsv.gz`` — the protein-level file
+    covering all possible single-aa substitutions for ~20k UniProt canonical
+    isoforms (216M variants). Contains no genomic coordinates; keyed by
+    UniProt accession + amino-acid substitution.
 
-        # Copyright 2023 DeepMind Technologies Limited
-        #
-        # Licensed under CC BY-NC-SA 4.0 license
-        #CHROM    POS      REF    ALT    genome    uniprot_id    transcript_id        protein_variant    am_pathogenicity    am_class
-        chr1      69094    G      T      hg38      Q8NH21        ENST00000335137.4    V2L                0.2937              likely_benign
-        chr1      69094    G      C      hg38      Q8NH21        ENST00000335137.4    V2L                0.2937              likely_benign
-        chr1      69094    G      A      hg38      Q8NH21        ENST00000335137.4    V2M                0.3296              likely_benign
+    Original file format (tab-separated, comment lines start with '#'):
 
-    Expected `ht` input schema:
-
-        #CHROM    POS      REF    ALT    genome    uniprot_id    transcript_id        protein_variant    am_pathogenicity    am_class
-        chr1      69094    G      T      hg38      Q8NH21        ENST00000335137.4    V2L                0.2937              likely_benign
-        chr1      69094    G      C      hg38      Q8NH21        ENST00000335137.4    V2L                0.2937              likely_benign
-        chr1      69094    G      A      hg38      Q8NH21        ENST00000335137.4    V2M                0.3296              likely_benign
+        uniprot_id    protein_variant    am_pathogenicity    am_class
+        A0A087X1C5    A2C                0.5495              ambiguous
+        A0A087X1C5    A2D                0.6221              ambiguous
+        A0A087X1C5    A2E                0.4088              likely_benign
 
     Output schema when run through `import_score` with `get_scores_config()["am_canonical"]`:
 
         ----------------------------------------
         Row fields:
-            'locus': locus<grch38>
-            'alleles': array<str>
-            'uniprot_id': str
-            'enst': str
-            'AM_score': float64
-            'enst_orig': str
-            'consequence': str
-            'genome': str
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'uniprot_id': str 
+            'AM_score': float64 
+            'consequence': str 
         ----------------------------------------
-        Key: ['locus', 'alleles', 'uniprot_id', 'enst']
+        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
         ----------------------------------------
 
     .. note::
 
-        - The Ensembl transcript ID is the Ensembl transcript ID from GENCODE
-          version 32 (GRCh38).
-
-    .. note:: genetics-gym-final difference
-
-        The genetics-gym-final version (import_AM.py) had a bug in the canonical
-        table processing: the 'enst' annotation was added to 'am_table' but then
-        subsequent operations were done on 'am_table_fixed' (without enst).
-        Additionally, it was missing the uniprot_id field. This version correctly
-        includes both uniprot_id and enst in the output.
+        - AlphaMissense uses UniProt 2021_02 (confirmed by Zenodo metadata).
+        - ``protein_variant`` encodes ref + 1-based position + alt (e.g. "A2C").
+          The position is extracted as ``aa_pos``; ref and alt as single characters.
+        - The genomic-coordinates file (AlphaMissense_hg38.tsv.gz) is NOT used
+          here because its transcript IDs are GENCODE v32, incompatible with the
+          v39-based linker tables in this project.
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the AlphaMissense canonical score.
     """
+    pv = ht.protein_variant
     ht = ht.annotate(
-        locus=hl.locus(ht.f0, hl.int(ht.f1), reference_genome="GRCh38"),
-        alleles=[ht.f2, ht.f3],
         **{
-            UNIPROT_ID_FIELD: ht.f5,
-            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.f6.split("\.")[0],
+            AA_REF_FIELD: pv[0],
+            AA_POS_FIELD: hl.int(pv[1 : hl.len(pv) - 1]),
+            AA_ALT_FIELD: pv[hl.len(pv) - 1],
+            UNIPROT_ID_FIELD: ht.uniprot_id,
         },
-        AM_score=hl.float(ht.f8),
-        enst_orig=ht.f6,
-        consequence=ht.f9,
-        genome=ht.f4,
+        AM_score=hl.float(ht.am_pathogenicity),
+        consequence=ht.am_class,
     )
 
     return ht
@@ -1009,9 +2042,10 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
                 "missing": "",
             },
             "parse_func": parse_esm1b,
+            "repartition_partitions": 1000,
             "select_fields": [
                 "original_uniprot_isoform_id",
-                UNIPROT_ISOFORM_FIELD,
+                # uniprot_isoform is a key field after key_by — not re-selectable
                 *SCORE_FIELDS["esm1b"],
             ],
             "rename_fields": {"esm_score": ESM1B_SCORE_FIELD},
@@ -1024,18 +2058,17 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
         "proteinmpnn": {
             "path": PROTEINMPNN.path,
             "import_func": hl.read_table,
-            "parse_func": parse_proteinmpnn,
-            "parse_args": {"af2_path": AF2_UNIPROT_ISOFORM_MAPPING.path},
             "rename_fields": {"uniprot": UNIPROT_ID_FIELD},
-            "select_fields": [UNIPROT_ISOFORM_FIELD, *SCORE_FIELDS["proteinmpnn"]],
             "repartition_partitions": 1000,
         },
         "misfit": {
             "path": MISFIT_PATH,
             "import_args": {
-                "source_file_field": "filename",
                 "types": {
+                    "Pos": hl.tint,
                     "Uniprot_position": hl.tint,
+                    "Ensembl_protein_position": hl.tint,
+                    "AA_ref": hl.tstr,
                     "AA_alt": hl.tstr,
                     "MisFit_D": hl.tfloat,
                     "MisFit_S": hl.tfloat,
@@ -1044,8 +2077,19 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
                 "missing": "",
             },
             "parse_func": parse_misfit,
-            "parse_args": {"mf_mapping_path": MISFIT_MAPPING_PATH},
-            "rename_fields": {"Uniprot_position": AA_POS_FIELD, "AA_alt": AA_ALT_FIELD},
+            "repartition_partitions": 1000,
+            "rename_fields": {
+                "Uniprot_position": AA_POS_FIELD,
+                "AA_ref": AA_REF_FIELD,
+                "AA_alt": AA_ALT_FIELD,
+            },
+            "select_fields": [
+                "locus",
+                "alleles",
+                # aa_ref is a key field after key_by — not re-selectable
+                UNIPROT_ISOFORM_FIELD,
+                *SCORE_FIELDS["misfit"],
+            ],
         },
         "am_isos": {
             "path": AM_ISOFORMS_PATH,
@@ -1094,32 +2138,37 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
                 "source_file_field": "filename",
             },
             "parse_func": parse_cpt,
+            "repartition_partitions": 1000,
         },
         "am_canonical": {
-            "path": AM_HG38_PATH,
+            # Protein-level file: no genomic coordinates, UniProt accessions.
+            # Avoids GENCODE v32 transcript IDs (incompatible with v39 linkers).
+            "path": AM_AA_SUBSTITUTIONS_PATH,
             "import_args": {
                 "force_bgz": True,
-                "no_header": True,
                 "comment": "#",
                 "min_partitions": 1000,
             },
             "parse_func": parse_am_canonical,
             "select_fields": [
                 *SCORE_FIELDS["am_canonical"],
-                "enst_orig",
                 "consequence",
-                "genome",
             ],
         },
         "pai3d": {
             "path": PRIMATEAI3D_PATH,
-            "import_func": hl.import_csv,
+            # Default import_func is hl.import_table (tab-separated), which
+            # matches the .txt.gz raw file format.
             # NOTE (genetics-gym-final difference): genetics-gym-final used
-            # min_partitions=100 here.
-            "import_args": {"min_partitions": 1000},
+            # min_partitions=100 and hl.import_csv on a pre-processed 8-column
+            # file. Now uses the full 12-column raw file (tab-separated).
+            # File is standard gzip (not BGZF); force=True reads it serially
+            # on one core. min_partitions is effectively 1 for non-BGZF gzip.
+            "import_args": {"force": True, "min_partitions": 1000},
             "parse_func": parse_pai3d,
-            "rename_fields": {"ref_aa": AA_REF_FIELD, "alt_aa": AA_ALT_FIELD},
-            "select_fields": [AA_REF_FIELD, AA_ALT_FIELD, *SCORE_FIELDS["pai3d"]],
+            # parse_pai3d handles all field mapping and deduplication internally;
+            # no rename_fields needed. percentile_PAI3D is kept as a supplementary field.
+            "select_fields": [*SCORE_FIELDS["pai3d"], "percentile_PAI3D"],
         },
         "revel": {
             "path": REVEL_PATH,
@@ -1153,6 +2202,9 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
         "mpc": {
             "path": MPC.path,
             "import_func": hl.read_table,
+            # v4.1.1 HT is keyed by (locus, alleles, transcript); parse_mpc
+            # renames 'transcript' -> 'enst' for consistency.
+            "parse_func": parse_mpc,
         },
         "sift": {
             "path": VEP_ANNOTATED_CONTEXT.path,
@@ -1171,6 +2223,44 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
     }
 
 
+_VALIDATORS = {
+    "esm1b": (validate_esm1b_uniprot_mapping, "ESM1B"),
+    "rasp": (validate_rasp_uniprot_mapping, "RaSP"),
+    "misfit": (validate_misfit_uniprot_mapping, "MisFit"),
+    "proteinmpnn": (validate_proteinmpnn_uniprot_mapping, "ProteinMPNN"),
+    "cpt": (validate_cpt_uniprot_mapping, "CPT"),
+    "am_canonical": (validate_am_canonical_uniprot_mapping, "AlphaMissense canonical"),
+}
+
+# Scores that use a coverage-based validator instead of UniProt sequence-length
+# validation. Each entry is (validate_func, log_func, label).
+_COVERAGE_VALIDATORS = {
+    "popeve": (validate_popeve, log_popeve_validation_summary, "popEVE"),
+    "am_isos": (validate_am_isoforms, log_am_isoforms_validation_summary, "AM isoforms"),
+    "pai3d": (validate_pai3d, log_pai3d_validation_summary, "PrimateAI-3D"),
+}
+
+# Scores that use a sequence-reconstruction → UniProt match validator.
+# Each entry is (validate_func, log_func, label).
+_SEQUENCE_VALIDATORS = {
+    "popeve": (
+        validate_popeve_by_sequence,
+        log_popeve_sequence_validation_summary,
+        "popEVE",
+    ),
+    "am_isos": (
+        validate_am_isoforms_by_sequence,
+        log_am_isoforms_sequence_validation_summary,
+        "AM isoforms",
+    ),
+    "pai3d": (
+        validate_pai3d_by_sequence,
+        log_pai3d_sequence_validation_summary,
+        "PrimateAI-3D",
+    ),
+}
+
+
 def main(args):
     """Import missense scores for Genetics Gym."""
     hl.init(
@@ -1182,39 +2272,87 @@ def main(args):
 
     scores_config = get_scores_config()
 
-    if args.import_all:
-        resources = scores_config.keys()
+    if args.all_resources:
+        resources = list(scores_config.keys())
+
+    # If neither --import nor --validate specified, run both.
+    do_import = args.do_import or (not args.do_import and not args.do_validate)
+    do_validate = args.do_validate or (not args.do_import and not args.do_validate)
 
     for r in resources:
         resource_info = scores_config[r]
-        logger.info(f"Importing {r}...")
-        ht = import_score(
-            resource_info["path"],
-            import_func=resource_info.get("import_func"),
-            import_args=resource_info.get("import_args"),
-            parse_func=resource_info.get("parse_func"),
-            parse_args=resource_info.get("parse_args"),
-            rename_fields=resource_info.get("rename_fields"),
-            key_by_fields=resource_info.get(
-                "key_by_fields", KEY_GROUPS[SCORE_KEY_GROUPS[r]]
-            ),
-            select_fields=resource_info.get("select_fields", SCORE_FIELDS[r]),
-            naive_coalesce_partitions=resource_info.get(
-                "naive_coalesce_partitions", 1000
-            ),
-            repartition_partitions=resource_info.get("repartition_partitions"),
-        )
+        ht = None
 
-        if r == "esm1b":
-            logger.info("Validating ESM1B UniProt isoform mapping...")
-            validation_ht = validate_esm1b_uniprot_mapping(ht)
-            log_esm1b_validation_summary(validation_ht)
+        if do_import:
+            logger.info(f"Importing {r}...")
+            ht = import_score(
+                resource_info["path"],
+                import_func=resource_info.get("import_func"),
+                import_args=resource_info.get("import_args"),
+                parse_func=resource_info.get("parse_func"),
+                parse_args=resource_info.get("parse_args"),
+                rename_fields=resource_info.get("rename_fields"),
+                key_by_fields=resource_info.get(
+                    "key_by_fields", KEY_GROUPS[SCORE_KEY_GROUPS[r]]
+                ),
+                select_fields=resource_info.get("select_fields", SCORE_FIELDS[r]),
+                naive_coalesce_partitions=resource_info.get(
+                    "naive_coalesce_partitions", 1000
+                ),
+                repartition_partitions=resource_info.get("repartition_partitions"),
+            )
+            ht = ht.checkpoint(
+                f"gs://gnomad-julia/genetics_gym/imported_vsm/{r}.ht",
+                overwrite=overwrite,
+            )
+            logger.info(f"Finished importing {r}.\n")
 
-        ht.write(
-            f"gs://gnomad-julia/genetics_gym/imported_vsm/{r}.ht",
-            overwrite=overwrite,
-        )
-        logger.info(f"Finished importing {r}.\n")
+        if do_validate and r in _VALIDATORS:
+            if ht is None:
+                # Validate-only mode: read from existing checkpoint.
+                ht = hl.read_table(
+                    f"gs://gnomad-julia/genetics_gym/imported_vsm/{r}.ht"
+                )
+            validate_func, label = _VALIDATORS[r]
+            logger.info(f"Validating {label} UniProt mapping...")
+            validation_ht = validate_func(ht)
+            validation_ht = validation_ht.checkpoint(
+                f"gs://gnomad-julia/genetics_gym/vsm_validation/{r}_uniprot_mapping.ht",
+                overwrite=overwrite,
+            )
+            log_uniprot_validation_summary(
+                validation_ht, label, query_reasons=args.query_reasons
+            )
+
+        if do_validate and r in _COVERAGE_VALIDATORS:
+            if ht is None:
+                # Validate-only mode: read from existing checkpoint.
+                ht = hl.read_table(
+                    f"gs://gnomad-julia/genetics_gym/imported_vsm/{r}.ht"
+                )
+            validate_func, log_func, label = _COVERAGE_VALIDATORS[r]
+            logger.info(f"Validating {label} coverage...")
+            validation_ht = validate_func(ht)
+            validation_ht = validation_ht.checkpoint(
+                f"gs://gnomad-julia/genetics_gym/vsm_validation/{r}_coverage.ht",
+                overwrite=overwrite,
+            )
+            log_func(validation_ht, label)
+
+        if do_validate and r in _SEQUENCE_VALIDATORS:
+            if ht is None:
+                # Validate-only mode: read from existing checkpoint.
+                ht = hl.read_table(
+                    f"gs://gnomad-julia/genetics_gym/imported_vsm/{r}.ht"
+                )
+            validate_func, log_func, label = _SEQUENCE_VALIDATORS[r]
+            logger.info(f"Validating {label} sequence → UniProt mapping...")
+            validation_ht = validate_func(ht)
+            validation_ht = validation_ht.checkpoint(
+                f"gs://gnomad-julia/genetics_gym/vsm_validation/{r}_sequence.ht",
+                overwrite=overwrite,
+            )
+            log_func(validation_ht, label)
 
 
 if __name__ == "__main__":
@@ -1224,17 +2362,42 @@ if __name__ == "__main__":
         "--overwrite", help="Whether to overwrite output files.", action="store_true"
     )
     parser.add_argument(
-        "--import-all",
-        help="Import all data.",
+        "--all-resources",
+        help="Run for all scores (import and/or validate, depending on other flags).",
         action="store_true",
     )
     parser.add_argument(
         "--resources",
         choices=list(get_scores_config().keys()),
         nargs="+",
-        help="Resource to import. Choices are:\n\n"
+        help="Scores to operate on. Choices are:\n\n"
         + "\n".join([f"- {key}" for key in get_scores_config().keys()]),
         default=None,
+    )
+    parser.add_argument(
+        "--import",
+        dest="do_import",
+        help="Run the import step (read raw files, parse, write checkpoint HT).",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--validate",
+        dest="do_validate",
+        help=(
+            "Run the validation step (UniProt mapping checks). "
+            "Reads from existing checkpoint HT if --import is not also specified."
+        ),
+        action="store_true",
+    )
+    parser.add_argument(
+        "--query-reasons",
+        help=(
+            "Query the UniProt API for problematic entries (not found or sequence "
+            "length mismatch) to explain why they may not match (deleted, merged, "
+            "sequence updated, etc.). Only applies when --validate is active. "
+            "Adds one HTTP call per unique problematic ID."
+        ),
+        action="store_true",
     )
 
     args = parser.parse_args()

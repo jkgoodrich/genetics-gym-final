@@ -95,7 +95,7 @@ def convert_fasta_to_table(
             )
             for i, n in enumerate(colnames)
         },
-        sequence=split_expr[1].upper(),
+        sequence=hl.str("").join(split_expr[1:]).upper(),
     )
 
     # Remove version numbers from ENST and ENSG.
