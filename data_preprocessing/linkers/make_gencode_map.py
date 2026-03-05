@@ -23,7 +23,33 @@ from resources.resources import (
     GENCODE_TRANSCRIPTS,
     GENCODE_TRANSLATIONS_FASTA_PATH,
     GENCODE_TRANSLATIONS,
+    GENCODE_V38_CDS,
+    GENCODE_V38_GTF_PATH,
+    GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
+    GENCODE_V38_TRANSCRIPTS,
+    GENCODE_V38_TRANSLATIONS_FASTA_PATH,
+    GENCODE_V38_TRANSLATIONS,
 )
+
+GENCODE_VERSIONS = {
+    "v39": {
+        "transcripts_fasta": GENCODE_TRANSCRIPTS_FASTA_PATH,
+        "translations_fasta": GENCODE_TRANSLATIONS_FASTA_PATH,
+        "gtf": GENCODE_GTF_PATH,
+        "transcripts": GENCODE_TRANSCRIPTS,
+        "translations": GENCODE_TRANSLATIONS,
+        "cds": GENCODE_CDS,
+        "positions": GENCODE_POSITIONS,
+    },
+    "v38": {
+        "transcripts_fasta": GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
+        "translations_fasta": GENCODE_V38_TRANSLATIONS_FASTA_PATH,
+        "gtf": GENCODE_V38_GTF_PATH,
+        "transcripts": GENCODE_V38_TRANSCRIPTS,
+        "translations": GENCODE_V38_TRANSLATIONS,
+        "cds": GENCODE_V38_CDS,
+    },
+}
 
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",
@@ -300,53 +326,59 @@ def main(args):
         tmp_dir=args.tmp_dir,
     )
 
+    v = GENCODE_VERSIONS[args.version]
+    logger.info(f"Using GENCODE {args.version} paths.")
+
     if args.make_transcripts_ht:
         logger.info(
             f"Converting GENCODE transcripts FASTA to Hail Table: "
-            f"{GENCODE_TRANSCRIPTS_FASTA_PATH}"
+            f"{v['transcripts_fasta']}"
         )
-        ht = convert_gencode_transcripts_fasta_to_table(
-            GENCODE_TRANSCRIPTS_FASTA_PATH
-        )
-        logger.info(f"Writing transcripts HT to {GENCODE_TRANSCRIPTS.path}")
-        ht = ht.checkpoint(GENCODE_TRANSCRIPTS.path, overwrite=args.overwrite)
+        ht = convert_gencode_transcripts_fasta_to_table(v["transcripts_fasta"])
+        logger.info(f"Writing transcripts HT to {v['transcripts'].path}")
+        ht = ht.checkpoint(v["transcripts"].path, overwrite=args.overwrite)
         logger.info(f"Done. {ht.count()} transcripts written.")
 
     if args.make_translations_ht:
         logger.info(
             f"Converting GENCODE translations FASTA to Hail Table: "
-            f"{GENCODE_TRANSLATIONS_FASTA_PATH}"
+            f"{v['translations_fasta']}"
         )
         ht = convert_fasta_to_table(
-            GENCODE_TRANSLATIONS_FASTA_PATH,
+            v["translations_fasta"],
             COLNAMES_TRANSLATIONS,
         )
-        logger.info(f"Writing translations HT to {GENCODE_TRANSLATIONS.path}")
-        ht = ht.checkpoint(GENCODE_TRANSLATIONS.path, overwrite=args.overwrite)
+        logger.info(f"Writing translations HT to {v['translations'].path}")
+        ht = ht.checkpoint(v["translations"].path, overwrite=args.overwrite)
         logger.info(f"Done. {ht.count()} translations written.")
 
     if args.make_cds_ht:
         logger.info("Building per-transcript CDS table.")
         gencode_gtf_ht = hl.experimental.import_gtf(
-            GENCODE_GTF_PATH,
+            v["gtf"],
             reference_genome="GRCh38",
             skip_invalid_contigs=True,
             force=True,
         )
         ht = make_gencode_cds_table(
-            GENCODE_TRANSCRIPTS.ht(), GENCODE_TRANSLATIONS.ht(), gencode_gtf_ht
+            v["transcripts"].ht(), v["translations"].ht(), gencode_gtf_ht
         )
         ht = ht.repartition(100)
-        logger.info(f"Writing CDS HT to {GENCODE_CDS.path}")
-        ht = ht.checkpoint(GENCODE_CDS.path, overwrite=args.overwrite)
+        logger.info(f"Writing CDS HT to {v['cds'].path}")
+        ht = ht.checkpoint(v["cds"].path, overwrite=args.overwrite)
         logger.info(f"Done. {ht.count()} transcripts in CDS table.")
 
     if args.make_positions_ht:
+        if "positions" not in v:
+            logger.error(
+                f"Positions HT not configured for {args.version}. Skipping."
+            )
+            return
         logger.info("Exploding CDS table to per-position table.")
-        cds_ht = GENCODE_CDS.ht().repartition(100)
+        cds_ht = v["cds"].ht().repartition(100)
         ht = explode_gencode_positions(cds_ht, reference_genome="GRCh38")
-        logger.info(f"Writing positions HT to {GENCODE_POSITIONS.path}")
-        ht = ht.checkpoint(GENCODE_POSITIONS.path, overwrite=args.overwrite)
+        logger.info(f"Writing positions HT to {v['positions'].path}")
+        ht = ht.checkpoint(v["positions"].path, overwrite=args.overwrite)
         logger.info(f"Done. {ht.count()} positions written.")
 
 
@@ -356,6 +388,12 @@ if __name__ == "__main__":
             "Create GENCODE transcript/translation mapping tables with "
             "genomic positions. Paths are defined in resources/resources.py."
         )
+    )
+    parser.add_argument(
+        "--version",
+        help="GENCODE version to process.",
+        choices=list(GENCODE_VERSIONS.keys()),
+        default="v39",
     )
     parser.add_argument(
         "--overwrite",

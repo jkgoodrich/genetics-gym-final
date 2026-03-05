@@ -65,6 +65,36 @@ GENCODE_UNIPROT_MAP = TableResource(
     "gs://gnomad-julia/genetics_gym/linkers/gencode_v39_uniprot_map.ht"
 )
 
+# GENCODE v38 resources (Ensembl v104, used by MisFit).
+GENCODE_V38_TRANSCRIPTS_FASTA_PATH = (
+    "gs://gnomad-julia/genetics_gym/resources/gencode.v38.pc_transcripts.fa.gz"
+)
+GENCODE_V38_TRANSLATIONS_FASTA_PATH = (
+    "gs://gnomad-julia/genetics_gym/resources/gencode.v38.pc_translations.fa.gz"
+)
+GENCODE_V38_GTF_PATH = (
+    "gs://gnomad-julia/genetics_gym/resources/gencode.v38.annotation.gtf.gz"
+)
+
+# Output paths for GENCODE v38 mapping Hail Tables.
+GENCODE_V38_TRANSCRIPTS = TableResource(
+    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v38_transcripts.ht"
+)
+GENCODE_V38_TRANSLATIONS = TableResource(
+    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v38_translations.ht"
+)
+GENCODE_V38_CDS = TableResource(
+    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v38_cds.ht"
+)
+
+# GENCODE v44 resources.
+GENCODE_V44_GTF_PATH = (
+    "gs://gnomad-julia/genetics_gym/resources/gencode.v44.annotation.gtf.gz"
+)
+GENCODE_V44_CDS_OVERLAP = TableResource(
+    "gs://gnomad-julia/genetics_gym/linkers/gencode_v44_cds_overlap.ht"
+)
+
 ########################################################################################
 # Linker and base HT paths
 ########################################################################################

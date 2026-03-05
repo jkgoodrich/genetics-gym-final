@@ -9,7 +9,7 @@ This document describes each variant effect prediction score imported by `import
 | Score | Key Group | Proteins / Genes | Variants | UniProt Version | Ensembl / GENCODE | Genome Build | Paper | Software / Data |
 |---|---|---|---|---|---|---|---|---|
 | ESM1b | aa_pos, aa_ref, aa_alt, uniprot_isoform | 42,286 isoforms | 486,678,080 | 2021_04 (Swiss-Prot + TrEMBL); isoform mapping from 2022_01 | -- | -- | [Brandes et al. 2023](https://doi.org/10.1038/s41588-023-01465-0) | [GitHub](https://github.com/ntranoslab/esm-variants) |
-| MisFit | aa_pos, aa_ref, aa_alt, uniprot_id, enst | 18,649 proteins / 18,649 transcripts | 70,247,606 | 2021_04 (Swiss-Prot + TrEMBL) | Ensembl 104 / GENCODE v38 | GRCh38 | [Zhao et al. 2025](https://doi.org/10.1038/s41467-025-59937-2) | [GitHub](https://github.com/ShenLab/MisFit) |
+| MisFit | aa_pos, aa_ref, aa_alt, uniprot_id | 18,662 proteins | 62,950,093 (after dedup) | 2021_04 (Swiss-Prot + TrEMBL) | Ensembl 104 / GENCODE v38 | GRCh38 | [Zhao et al. 2025](https://doi.org/10.1038/s41467-025-59937-2) | [GitHub](https://github.com/ShenLab/MisFit) |
 | RaSP | aa_pos, aa_ref, aa_alt, uniprot_id | 20,504 proteins | 227,747,600 | 2021_02 (Swiss-Prot + TrEMBL) | -- | -- | [Blaabjerg et al. 2023](https://doi.org/10.7554/eLife.82593) | [GitHub](https://github.com/KULL-Centre/_2022_ML-ddG-Blaabjerg) |
 | ProteinMPNN | aa_pos, aa_ref, aa_alt, uniprot_id | 20,296 proteins | 221,282,586 | 2021_02 | -- | -- | [Dauparas et al. 2022](https://doi.org/10.1126/science.add2187) | [GitHub](https://github.com/dauparas/ProteinMPNN) |
 | CPT | aa_pos, aa_ref, aa_alt, uniprot_entry | 18,602 proteins | 210,583,460 | May 2022 (2022_01 or 2022_02) | -- | -- | [Jagota et al. 2023](https://doi.org/10.1186/s13059-023-03024-6) | [GitHub](https://github.com/songlab-cal/CPT); [Zenodo](https://zenodo.org/records/8140323) |
@@ -60,7 +60,7 @@ This document describes each variant effect prediction score imported by `import
 #### Import
 
 - **Score fields:** `MisFit_D`, `MisFit_S`
-- **Key:** `[aa_pos, aa_alt, uniprot_isoform, enst]`
+- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_id]`
 - **Directionality:** Higher = more deleterious (both fields)
 - **Input format (V1.5):** Single tab-separated file `MisFit_V1.5_SNV.txt.gz` with genomic coordinates and all mapping embedded. Supersedes the old per-protein-file format.
 
@@ -71,8 +71,9 @@ This document describes each variant effect prediction score imported by `import
 
   Note: `Chrom` has no `chr` prefix (e.g. `"1"`, not `"chr1"`). All identifier mapping is embedded — no separate mapping file is needed.
 
-- **UniProt version:** V1.5 file embeds `UniprotID` directly. We resolve bare UniProt accessions to canonical isoform IDs (`uniprot_isoform`) via the UniProt **2021_04** release (Swiss-Prot + TrEMBL union), using `isoform_canonical` entries. All MisFit entries are canonical isoforms; the isoform ID is looked up from the canonical HT and falls back to the bare accession if not found.
-- **Ensembl version:** Ensembl 104 / GENCODE v38 (May 2021), on GRCh38. Confirmed by the repo's `variant/list/README.md` ("Ensembl 104 and Gencode v38 of assembly GRCh38"), `get_geneset.R` reading `ensembl_104_transcripts.txt`, and Ensembl REST API calls to `may2021.rest.ensembl.org`. The `TranscriptID` column in V1.5 provides the ENST directly.
+- **UniProt version:** V1.5 file embeds `UniprotID` directly. We resolve bare UniProt accessions to canonical isoform IDs (`uniprot_isoform`) via the UniProt **2021_04** release (Swiss-Prot + TrEMBL union), using `isoform_canonical` entries. All MisFit entries are canonical isoforms; the isoform ID is looked up from the canonical HT and falls back to the bare accession if not found. During import, each protein is annotated with a `uniprot_version` field indicating which UniProt release's canonical sequence length exactly matches `max(aa_pos)`: of 18,662 proteins, 18,575 match 2021_04, 61 match 2022_02, and 26 match neither (set to missing). The 87 that don't match 2021_04 all have `last_sequence_update_release` of 2022_01 or later.
+- **Deduplication:** Multiple genomic variants can map to the same amino acid substitution (synonymous codon positions, splice region variants). Confirmed that all 6.4M duplicate (aa_pos, aa_ref, aa_alt, uniprot_id) tuples have identical MisFit_D and MisFit_S values. Deduplicated to protein-level key during import, reducing rows from 70,271,717 to 62,950,093.
+- **Ensembl version:** Ensembl 104 / GENCODE v38 (May 2021), on GRCh38. Confirmed by the repo's `variant/list/README.md` ("Ensembl 104 and Gencode v38 of assembly GRCh38"), `get_geneset.R` reading `ensembl_104_transcripts.txt`, and Ensembl REST API calls to `may2021.rest.ensembl.org`. The `TranscriptID` column in V1.5 provides the ENST directly. All rows are annotated with `ensembl_version = "104"`.
 - **ID mapping:** V1.5 embeds `UniprotID`, `TranscriptID`, `GeneID`, `Symbol`, and both `Ensembl_protein_position` and `Uniprot_position`. No separate mapping file or sequence alignment step required for import.
 - **Genome build:** GRCh38
 - **Position:** 1-based amino acid position (`Uniprot_position` column; UniProt numbering)
@@ -86,7 +87,67 @@ This document describes each variant effect prediction score imported by `import
   - `MisFit_S` (Selection Coefficient): The estimated heterozygous selection coefficient at the population level, range ~10^-6 to 1. Gene-dependent — derived from both variant-level damage and gene-level constraint (`s_gene`).
 - **Model:** Two-stage probabilistic graphical model. Stage 1 uses a Transformer (1 layer, 8 attention heads) over ESM-2 embeddings (650M parameter protein language model) plus AlphaFold2 v2 structural features (atom coordinates, secondary structure) to estimate molecular damage `d`. Stage 2 refines with observed allele counts via variational inference to produce selection coefficients `s`. Allele counts follow a Poisson-Inverse-Gaussian distribution parameterized by selection coefficient, mutation rate, and sample size.
 - **Training data:** 236,017 individuals of European ancestry: 145,103 UKBB exomes (Nov 2020), 56,885 gnomAD v2.1.1 exomes (non-Finnish European), 34,029 gnomAD v3.1.2 genomes (non-Finnish European).
-- **Coverage:** 18,708 protein-coding genes (one transcript per gene). All possible missense variants from single nucleotide substitutions in coding regions.
+- **Gene selection:** 18,708 protein-coding genes, one protein sequence per gene selected from Ensembl v104 (GENCODE v38) in priority order: (1) UniProt canonical isoform; (2) MANE Select transcript; (3) Ensembl canonical transcript (usually the longest). Among them, 18,605 have available population sequencing data for missense variants and 16,623 for protein-truncating variants.
+- **Coverage:** All possible missense variants from single nucleotide substitutions in coding regions (18,662 proteins in imported HT; 46 fewer than the 18,708 reported, likely filtered during scoring).
+
+#### MisFit Preprocessing Pipeline
+
+The MisFit pipeline ([ShenLab/MisFit](https://github.com/ShenLab/MisFit/tree/9c071a30ccf69752b9f00fd65bb8bc63ef5dcb3a)) proceeds in the following order:
+
+1. **Gene selection** (`variant/list/get_geneset.R`): Select one transcript per gene from Ensembl v104. Priority: MANE Select → Ensembl canonical. Outputs `geneset.txt` with 19,349 genes (GeneID, TranscriptID, ProteinID, Symbol, Strand, Chrom). Note: this script does *not* implement the UniProt canonical isoform as first priority — only MANE Select then Ensembl canonical.
+
+2. **CDS interval extraction** (`variant/list/get_cds_pos.py`): Parse GENCODE v38 GFF3 for CDS features of selected transcripts, extending coordinates by ±2bp to capture splice donor/acceptor sites. Strips "chr" prefix, converts "M" → "MT".
+
+3. **SNV enumeration** (`variant/list/get_ref_context.py`): For each CDS position, extract trinucleotide context from the GRCh38 reference genome (Ensembl v104 VEP cache FASTA) and enumerate all 3 possible alternate alleles. Handles overlapping CDS intervals to avoid duplicate positions. Produces ~100M variant records.
+
+4. **AlphaFold2 protein inventory** (`variant/prot/fetch_uniprotid.py`): List all UniProt IDs that have AF2 structure files (`AF-{id}-F1-model_v2.pdb.gz`).
+
+5. **UniProt → Ensembl mapping** (`variant/prot/map_uniprot_ensembl.py`): Map AF2 UniProt IDs to Ensembl transcript IDs via `HUMAN_9606_idmapping.dat.gz` (`Ensembl_TRS` entries), stripping version suffixes.
+
+6. **Gene-UniProt join** (script not in repo, creates `geneset_uniprot.txt`): Join `geneset.txt` (transcript per gene) with UniProt IDs. This is where transcript–protein misassignment can occur — see below.
+
+7. **AF2 feature extraction** (`variant/prot/process_cif.py`): Parse AF2 mmCIF structure files. For each protein fragment, extract per-residue backbone atom coordinates (N, CA, C), amino acid identity (`refAA`), and secondary structure annotations. Proteins >2700 aa are split into overlapping fragments (1400 aa windows, 200 aa stride). Outputs per-fragment coordinate tables.
+
+8. **Sequence validation** (`variant/prot/check_refseq.py`): For each protein, compare the AF2 structure's `refAA` sequence against the UniProt FASTA sequence at the expected fragment offset. Proteins with mismatches are flagged to `seq_inconsistent.txt`.
+
+9. **Re-fragment inconsistent proteins** (`variant/prot/add_seq.py`): Re-split flagged proteins into AF2-compatible fragments using the same 2700 aa max / 1400 aa window / 200 aa stride scheme, for re-prediction with updated sequences.
+
+10. **Population genetics model** (`pop_model_2/`): Simulate variant frequency spectra and fit Poisson-Inverse-Gaussian distribution parameters.
+
+11. **Feature building** (`model/model_wgene/build_feature.py`): Construct per-variant input features (ESM-2 embeddings, AF2 structural coordinates, secondary structure, MSA data) indexed by UniProt ID.
+
+12. **Model training** (`model/model_wgene/train_model.py`): Train the probabilistic graphical model.
+
+13. **Score output** (`model/model_wgene/output_model.py`, `output_post_model.py`): Generate per-protein MisFit_D and MisFit_S scores. Model outputs are per UniProt ID; the final SNV file combines these with transcript/gene metadata from `geneset_uniprot.txt`.
+
+#### Transcript–Protein Misassignment
+
+The transcript selection (step 1) and protein selection (step 6) are independent processes joined only by gene name. The R script selects a transcript per gene (MANE Select → Ensembl canonical), while the protein pipeline independently fetches AlphaFold2 structures per UniProt ID and maps them to Ensembl transcripts via the UniProt ID mapping file (`HUMAN_9606_idmapping.dat.gz`). For most genes these agree, but for ~23 genes the scored protein and the selected transcript encode different proteins.
+
+**Key detail:** MisFit uses AlphaFold2 structure sequences (extracted from CIF files), not UniProt sequences directly. The AF2 DB v2 human proteome used UniProt ~2021_02 sequences. UniProt entries may have been updated since then, so the AF2 structure sequence is the ground truth for what was actually scored.
+
+**Example — MYOCOS (ENST00000637303 / A0A1B0GUC4):**
+
+| Source | ID | Length | Notes |
+|--------|----|--------|-------|
+| Selected transcript (step 1) | ENST00000637303 | 107 aa | GENCODE v38/Ensembl v104 |
+| AF2 structure (scored protein) | A0A1B0GTE5 | 80 aa | Separate AF2 entry at time of scoring |
+| AF2 structure (not scored) | A0A1B0GUC4 | 108 aa | Different AF2 entry for same gene |
+| A0A1B0GUC4's MANE Select transcript | ENST00000637642 | 80 aa | Encodes the 80 aa isoform |
+| V1.5 output UniProt ID | A0A1B0GUC4 | — | Because A0A1B0GTE5 was merged into it in 2024_01 |
+
+**What happened:**
+1. `get_geneset.R` selected ENST00000637303 (107 aa) for MYOCOS
+2. `fetch_uniprotid.py` found two AF2 structures: A0A1B0GUC4 (108 aa) and A0A1B0GTE5 (80 aa)
+3. `map_uniprot_ensembl.py` used an older `HUMAN_9606_idmapping.dat.gz` that mapped A0A1B0GTE5 → ENST00000637303 (UniSave version 25 of A0A1B0GUC4 confirms ENST00000637303 was listed as an Ensembl cross-reference when the sequence was 80 aa, with A0A1B0GTE5 as a secondary accession)
+4. MisFit scored A0A1B0GTE5's 80 aa AF2 structure but paired it with ENST00000637303 (107 aa) in the output
+5. In UniProt release 2024_01, A0A1B0GTE5 was merged into A0A1B0GUC4, so the V1.5 output lists A0A1B0GUC4 as the UniProt ID
+
+The `aa_ref` values at positions 2–78 match ENST00000637642's sequence exactly, confirming the scores were computed on the 80 aa protein. Positions 1 and 80 are absent likely because position 1 (Met) is a start codon (substitutions are start-loss, not missense) and position 80 (terminal residue) may similarly lack scoreable missense variants.
+
+**Note:** A0AAA9Y3V5 (TrEMBL, 107 aa) now maps to ENST00000637303 in current UniProt, but it was not added until release 2024_03 and is irrelevant to the original MisFit scoring.
+
+For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neither UniProt 2021_04 nor 2022_02 sequence lengths), most or all are cases of this transcript–protein misassignment. The actual protein scored was a different (shorter) isoform than the one currently associated with the UniProt ID, and `max_aa_pos` reflects coverage of the *scored* protein minus terminal residues. GENCODE v38 validation shows 3 of the 26 match the v38 translation length, and the remaining 23 have `max_aa_pos` less than both UniProt and GENCODE v38 lengths.
 
 ### RaSP
 
@@ -437,7 +498,7 @@ This document describes each variant effect prediction score imported by `import
 - **Key:** `[locus, alleles]`
 - **Directionality:** Higher = more deleterious
 - **Version:** CADD GRCh38-v1.7 (January 2024). Key additions over v1.6: ESM-1v protein language model, RegSeq regulatory CNN, Zoonomia 241-mammal conservation, Roulette mutability scores, APARENT2 polyadenylation, Ensembl v95 → v110 (GENCODE 44).
-- **Input format:** Tab-separated with `##` comment header
+- **Input format:** Tab-separated with `##` comment header, 6 columns (`#Chrom`, `Pos`, `Ref`, `Alt`, `RawScore`, `PHRED`). No transcript or gene information in the source file.
 
   ```
   ##CADD GRCh38-v1.7 ...
@@ -446,9 +507,12 @@ This document describes each variant effect prediction score imported by `import
   ```
 
 - **Score used:** `RawScore` (renamed to `cadd_score`). Rows with undefined scores are filtered out.
+- **Row count:** 8,812,917,339 rows (all possible SNVs across the human reference genome). Each `(locus, alleles)` pair is unique — one score per variant, no duplicates.
 - **Ensembl/VEP version:** Ensembl v110 (July 2023). History: v1.0 used Ensembl v68; v1.5/v1.6 used v95; v1.7 uses v110. v1.7 may be the last version to support GRCh37.
 - **Genome build:** GRCh38 (also available for GRCh37; GRCh38 covers ~79M more bases)
 - **Source:** `gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz`
+- **CDS transcript annotation:** Each variant is annotated with `cds_transcripts`: an array of GENCODE v44 transcripts whose CDS exons overlap that locus (`enst`, `ensg`, `gene_symbol`). Built from `gs://gnomad-julia/genetics_gym/resources/gencode.v44.annotation.gtf.gz` via `build_gencode_cds_overlap_ht()`. The annotation table covers 35,853,740 unique CDS loci. Variants outside any CDS exon have `cds_transcripts = missing`.
+- **Validation:** None needed — each `(locus, alleles)` is unique in the source, so annotation is a simple locus-level join with no deduplication concerns.
 
 #### Method
 

@@ -54,6 +54,12 @@ VARIANT_UNIPROT_TRANSCRIPT_KEY_FIELDS = [
     ENSEMBL_TRANSCRIPT_ID_FIELD,
 ]
 """The variant UniProt transcript key fields."""
+AA_SUBSTITUTION_UNIPROT_TRANSCRIPT_KEY_FIELDS = [
+    *AA_SUBSTITUTION_KEY_FIELDS,
+    UNIPROT_ID_FIELD,
+    ENSEMBL_TRANSCRIPT_ID_FIELD,
+]
+"""The amino acid substitution UniProt and transcript key fields."""
 AA_ALT_UNIPROT_TRANSCRIPT_KEY_FIELDS = [
     AA_POS_FIELD,
     AA_ALT_FIELD,
@@ -78,6 +84,7 @@ KEY_GROUPS = {
     "aa_substitution_uniprot_entry": AA_SUBSTITUTION_UNIPROT_ENTRY_KEY_FIELDS,
     "aa_substitution_uniprot": AA_SUBSTITUTION_UNIPROT_KEY_FIELDS,
     "aa_substitution_uniprot_isoform": AA_SUBSTITUTION_UNIPROT_ISOFORM_KEY_FIELDS,
+    "aa_substitution_uniprot_transcript": AA_SUBSTITUTION_UNIPROT_TRANSCRIPT_KEY_FIELDS,
     "aa_substitution_alt_uniprot_transcript": AA_ALT_UNIPROT_TRANSCRIPT_KEY_FIELDS,
 }
 """The table key groups."""
@@ -147,10 +154,7 @@ SCORE_FIELDS = {
 
 SCORE_KEY_GROUPS = {
     "esm1b": "aa_substitution_uniprot_isoform",
-    # TODO: This score includes a UniProt ID, likely the canonical UniProt isoform
-    # where there are isoforms. AlphaFold2 (at the time this was done) used the
-    # UniProt 2021_02 release (human proteome structures in AlphaFold DB v1/v2).
-    "misfit": "aa_substitution_uniprot_transcript",
+    "misfit": "aa_substitution_uniprot",
     # TODO: This score includes a UniProt ID, likely the canonical UniProt isoform
     # where there are isoforms. AlphaFold2 (at the time this was done) used the
     # UniProt 2021_02 release (human proteome structures in AlphaFold DB v1/v2).

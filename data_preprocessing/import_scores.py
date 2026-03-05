@@ -36,6 +36,8 @@ from resources.resources import (
     VEP_ANNOTATED_CONTEXT,
     CPT_PATH,
     ESM1B_PATH,
+    GENCODE_V44_CDS_OVERLAP,
+    GENCODE_V44_GTF_PATH,
     GPN_MSA_PATH,
     MISFIT_MAPPING_PATH,
     MISFIT_PATH,
@@ -46,6 +48,7 @@ from resources.resources import (
     PROTEINMPNN,
     RASP,
     REVEL_PATH,
+    GENCODE_V38_TRANSLATIONS,
     UNIPROT_MAPPING_RESOURCES,
 )
 
@@ -150,14 +153,15 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32
-            'aa_ref': str
-            'aa_alt': str
-            'uniprot_id': str
-            'uniprot_isoform': str
-            'esm1b': float64
+            'aa_pos': int32 
+            'aa_ref': str 
+            'aa_alt': str 
+            'uniprot_isoform': str 
+            'original_uniprot_isoform_id': str 
+            'uniprot_id': str 
+            'esm1b': float64 
         ----------------------------------------
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
+        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_isoform']
         ----------------------------------------
 
     .. note::
@@ -173,24 +177,23 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
     :return: A Hail Table with the ESM1b score.
     """
     # ESM1B was scored using the UniProt 2021_04 Swiss-Prot release.
-    # Build a uniprot_id → canonical isoform_id mapping from the HT.
+    # Key the sprot HT to match ESM1B's raw 'uniprot' field format:
+    #   - canonical isoforms: bare accession (e.g. "O75030")
+    #   - non-canonical isoforms: full isoform ID (e.g. "O75030-2")
     uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht()
-    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
+    map_ht = uniprot_ht.key_by(
+        esm1b_uniprot_id=hl.if_else(
+            uniprot_ht.isoform_canonical,
+            uniprot_ht.uniprot_id,
+            hl.or_else(uniprot_ht.uniprot_isoform_id, uniprot_ht.uniprot_id),
+        )
+    ).cache()
 
-    # The ESM1B 'uniprot' field is:
-    #   - a bare UniProt accession (e.g. "O75030") for canonical isoforms
-    #   - a full isoform ID (e.g. "O75030-2") for non-canonical isoforms
-    # Map bare accessions to their canonical isoform_id; leave isoform IDs as-is.
+    keyed_map = map_ht[ht.uniprot]
     ht = ht.annotate(
         **{
-            UNIPROT_ISOFORM_FIELD: hl.if_else(
-                ht.uniprot.contains("-"),
-                ht.uniprot,
-                hl.coalesce(
-                    canonical_ht[ht.uniprot].uniprot_isoform_id,
-                    ht.uniprot,
-                ),
-            ),
+            UNIPROT_ID_FIELD: keyed_map.uniprot_id,
+            UNIPROT_ISOFORM_FIELD: keyed_map.uniprot_isoform_id,
         },
         original_uniprot_isoform_id=ht.uniprot,
     )
@@ -203,14 +206,10 @@ def validate_esm1b_uniprot_mapping(esm1b_ht: hl.Table) -> hl.Table:
     Validate the ESM1B UniProt isoform mapping by comparing sequence lengths.
 
     For each unique ESM1B protein, the max amino acid position is used as a proxy
-    for sequence length and compared against the sequence length from the combined
-    UniProt 2021_04 sprot + trembl HT (the release used for ESM1B scoring). ESM1B
-    includes both Swiss-Prot and TrEMBL entries. A match confirms the correct
-    isoform was identified.
-
-    The UniProt HT is keyed by its ``id`` field, which directly corresponds to
-    ESM1B's raw ``uniprot`` field: bare accession for canonical isoforms, full
-    isoform ID (e.g. "O75030-2") for non-canonical isoforms.
+    for sequence length and compared against the sequence length from the UniProt
+    2021_04 sprot HT (the release used for ESM1B scoring). The sprot HT is keyed
+    to match ESM1B's raw ``uniprot`` field format (bare accession for canonical,
+    full isoform ID for non-canonical), the same keying used in ``parse_esm1b``.
 
     Output schema:
 
@@ -218,6 +217,7 @@ def validate_esm1b_uniprot_mapping(esm1b_ht: hl.Table) -> hl.Table:
         Row fields:
             'original_uniprot_isoform_id': str
             'uniprot_isoform': str
+            'uniprot_id': str
             'max_aa_pos': int32
             'resolved': bool
             'uniprot_seq_len': int32
@@ -228,37 +228,37 @@ def validate_esm1b_uniprot_mapping(esm1b_ht: hl.Table) -> hl.Table:
         ----------------------------------------
 
     :param esm1b_ht: ESM1B Hail Table after ``parse_esm1b``, containing
-        ``original_uniprot_isoform_id``, ``uniprot_isoform``, and ``aa_pos``.
+        ``original_uniprot_isoform_id``, ``uniprot_isoform``, ``uniprot_id``,
+        and ``aa_pos``.
     :return: Comparison Hail Table keyed by ``original_uniprot_isoform_id``.
     """
-    # Summarize per-protein: max aa_pos and the resolved isoform ID.
+    # Summarize per-protein: max aa_pos and the mapped uniprot_id / isoform.
     protein_ht = esm1b_ht.group_by(
         "original_uniprot_isoform_id",
-        UNIPROT_ISOFORM_FIELD,
-    ).aggregate(max_aa_pos=hl.agg.max(esm1b_ht[AA_POS_FIELD]))
+    ).aggregate(
+        max_aa_pos=hl.agg.max(esm1b_ht[AA_POS_FIELD]),
+        **{
+            UNIPROT_ISOFORM_FIELD: hl.agg.take(esm1b_ht[UNIPROT_ISOFORM_FIELD], 1)[0],
+            UNIPROT_ID_FIELD: hl.agg.take(esm1b_ht[UNIPROT_ID_FIELD], 1)[0],
+        },
+    )
 
-    # ESM1B includes both Swiss-Prot and TrEMBL entries from UniProt 2021_04.
-    # Select only needed fields before union to avoid schema differences
-    # (protein_existence int32 vs str, features.start/end int32 vs str).
-    # Key by 'id', which matches ESM1B's raw 'uniprot' field.
-    _select = ["id", "sequence"]
-    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht().select(*_select).union(
-        UNIPROT_MAPPING_RESOURCES["2021_04"]["trembl"].ht().select(*_select)
-    ).key_by("id")
+    # Key the sprot HT to match ESM1B's original_uniprot_isoform_id format:
+    #   canonical → bare accession, non-canonical → full isoform ID.
+    # This is the same keying used in parse_esm1b.
+    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht()
+    map_ht = uniprot_ht.key_by(
+        esm1b_uniprot_id=hl.if_else(
+            uniprot_ht.isoform_canonical,
+            uniprot_ht.uniprot_id,
+            hl.or_else(uniprot_ht.uniprot_isoform_id, uniprot_ht.uniprot_id),
+        )
+    ).select("sequence")
 
     protein_ht = protein_ht.annotate(
-        # Whether parse_esm1b resolved a bare accession to a canonical isoform ID.
-        # Bare accessions (e.g. "O75030") don't contain "-"; isoform IDs
-        # (e.g. "O75030-2") do. So ~contains("-") correctly identifies entries
-        # that were resolved (bare accession → canonical isoform ID with "-1").
-        # Using contains() rather than string != to guarantee BooleanExpression
-        # (Hail's string != can return Int32, causing filter type errors).
         resolved=~protein_ht.original_uniprot_isoform_id.contains("-"),
-        # Look up by the resolved isoform ID, not the original bare accession.
-        # The UniProt HT is keyed by isoform ID (e.g. "O75030-1"), so bare
-        # accessions like "O75030" will not match — only the resolved form will.
         uniprot_seq_len=hl.len(
-            uniprot_ht[protein_ht[UNIPROT_ISOFORM_FIELD]].sequence
+            map_ht[protein_ht.original_uniprot_isoform_id].sequence
         ),
     )
     protein_ht = protein_ht.annotate(
@@ -292,16 +292,22 @@ def log_uniprot_validation_summary(
     # Single aggregation pass for all validation counts.
     # ESM1b's 'resolved' expression is serialized as Int32 by Hail 0.2.134 during
     # the key_by shuffle. Compare against 1 (works for both Boolean and Int32).
-    counts = ht.aggregate(
-        hl.struct(
-            n_total=hl.agg.count(),
-            n_resolved=hl.agg.count_where(ht.resolved == 1),
-            n_found=hl.agg.count_where(ht.uniprot_found),
-            n_match=hl.agg.count_where(ht.uniprot_found & ht.seq_len_match),
-            n_mismatch=hl.agg.count_where(ht.uniprot_found & ~ht.seq_len_match),
-            n_not_found=hl.agg.count_where(~ht.uniprot_found),
-        )
+    has_gencode_v38 = "gencode_v38_match" in ht.row
+    agg_exprs = dict(
+        n_total=hl.agg.count(),
+        n_resolved=hl.agg.count_where(ht.resolved == 1),
+        n_found=hl.agg.count_where(ht.uniprot_found),
+        n_match=hl.agg.count_where(ht.uniprot_found & ht.seq_len_match),
+        n_mismatch=hl.agg.count_where(ht.uniprot_found & ~ht.seq_len_match),
+        n_not_found=hl.agg.count_where(~ht.uniprot_found),
     )
+    if has_gencode_v38:
+        agg_exprs["n_gencode_v38_found"] = hl.agg.count_where(
+            hl.is_defined(ht.gencode_v38_seq_len)
+        )
+        agg_exprs["n_gencode_v38_match"] = hl.agg.count_where(ht.gencode_v38_match)
+
+    counts = ht.aggregate(hl.struct(**agg_exprs))
 
     logger.info(f"{score_name} UniProt mapping validation summary:")
     logger.info(f"  Total proteins:             {counts.n_total}")
@@ -310,6 +316,9 @@ def log_uniprot_validation_summary(
     logger.info(f"  Sequence length match:      {counts.n_match}")
     logger.info(f"  Sequence length mismatch:   {counts.n_mismatch}")
     logger.info(f"  Not found in UniProt HT:    {counts.n_not_found}")
+    if has_gencode_v38:
+        logger.info(f"  GENCODE v38 found (by enst):{counts.n_gencode_v38_found}")
+        logger.info(f"  GENCODE v38 length match:   {counts.n_gencode_v38_match}")
 
     has_problems = counts.n_mismatch > 0 or counts.n_not_found > 0
 
@@ -378,9 +387,10 @@ def validate_misfit_uniprot_mapping(misfit_ht: hl.Table) -> hl.Table:
     Validate the MisFit UniProt isoform mapping by comparing sequence lengths.
 
     For each unique MisFit protein, the max amino acid position is used as a proxy
-    for sequence length and compared against the sequence length from the combined
-    UniProt 2021_04 sprot + trembl HT (the release used for MisFit scoring). A match
-    confirms the correct canonical isoform was identified.
+    for sequence length and compared against:
+    1. UniProt 2021_04 canonical sequence length (primary mapping release).
+    2. GENCODE v38 (Ensembl v104) translation sequence length (the Ensembl release
+       MisFit used for gene/transcript selection).
 
     Output schema:
 
@@ -388,23 +398,27 @@ def validate_misfit_uniprot_mapping(misfit_ht: hl.Table) -> hl.Table:
         Row fields:
             'uniprot_id': str
             'uniprot_isoform': str
+            'enst': str
             'max_aa_pos': int32
             'resolved': bool
             'uniprot_seq_len': int32
             'uniprot_found': bool
             'seq_len_match': bool
+            'gencode_v38_seq_len': int32
+            'gencode_v38_match': bool
         ----------------------------------------
         Key: ['uniprot_id']
         ----------------------------------------
 
     :param misfit_ht: MisFit Hail Table after ``parse_misfit``, containing
-        ``uniprot_id``, ``uniprot_isoform``, and ``aa_pos``.
+        ``uniprot_id``, ``uniprot_isoform``, ``enst``, and ``aa_pos``.
     :return: Comparison Hail Table keyed by ``uniprot_id``.
     """
-    # Summarize per-protein: max aa_pos and the resolved isoform ID.
+    # Summarize per-protein: max aa_pos, resolved isoform ID, and enst.
     protein_ht = misfit_ht.group_by(
         UNIPROT_ID_FIELD,
         UNIPROT_ISOFORM_FIELD,
+        ENSEMBL_TRANSCRIPT_ID_FIELD,
     ).aggregate(max_aa_pos=hl.agg.max(misfit_ht[AA_POS_FIELD]))
 
     # MisFit uses both sprot and trembl from UniProt 2021_04.
@@ -416,6 +430,9 @@ def validate_misfit_uniprot_mapping(misfit_ht: hl.Table) -> hl.Table:
     )
     canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
 
+    # GENCODE v38 (Ensembl v104) translations — protein sequences keyed by enst.
+    gencode_v38 = GENCODE_V38_TRANSLATIONS.ht().key_by("enst")
+
     protein_ht = protein_ht.annotate(
         # Whether parse_misfit resolved a bare accession to a canonical isoform ID.
         resolved=(
@@ -425,10 +442,15 @@ def validate_misfit_uniprot_mapping(misfit_ht: hl.Table) -> hl.Table:
         uniprot_seq_len=hl.len(
             canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence
         ),
+        # Sequence length from GENCODE v38 translation (matched by enst).
+        gencode_v38_seq_len=hl.len(
+            gencode_v38[protein_ht[ENSEMBL_TRANSCRIPT_ID_FIELD]].sequence
+        ),
     )
     protein_ht = protein_ht.annotate(
         uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
         seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+        gencode_v38_match=protein_ht.max_aa_pos == protein_ht.gencode_v38_seq_len,
     )
 
     return protein_ht.key_by(UNIPROT_ID_FIELD)
@@ -451,18 +473,18 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
 
         ----------------------------------------
         Row fields:
-            'aa_pos': int32 
-            'aa_ref': str 
-            'aa_alt': str 
-            'uniprot_id': str 
-            'enst': str 
-            'locus': locus<GRCh38> 
-            'alleles': array<str> 
-            'uniprot_isoform': str 
-            'MisFit_D': float64 
-            'MisFit_S': float64 
+            'aa_pos': int32
+            'aa_ref': str
+            'aa_alt': str
+            'uniprot_id': str
+            'enst': str
+            'uniprot_isoform': str
+            'uniprot_version': str (nullable)
+            'ensembl_version': str
+            'MisFit_D': float64
+            'MisFit_S': float64
         ----------------------------------------
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id', 'enst']
+        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
         ----------------------------------------
 
     .. note::
@@ -479,12 +501,7 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the MisFit score.
     """
-    # MisFit includes mitochondrial variants (Chrom == "MT") which map to
-    # "chrMT" — not a valid GRCh38 contig. Filter them out before locus creation.
-    ht = ht.filter(ht.Chrom != "MT")
     ht = ht.annotate(
-        locus=hl.locus("chr" + ht.Chrom, ht.Pos, reference_genome="GRCh38"),
-        alleles=[ht.Ref, ht.Alt],
         **{
             UNIPROT_ID_FIELD: ht.UniprotID,
             ENSEMBL_TRANSCRIPT_ID_FIELD: ht.TranscriptID,
@@ -510,6 +527,53 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
                 ht[UNIPROT_ID_FIELD],
             )
         }
+    )
+
+    # Multiple genomic variants can map to the same amino acid substitution.
+    # Confirmed that duplicate (aa_pos, aa_ref, aa_alt, uniprot_id) tuples
+    # always have identical MisFit_D and MisFit_S values (6.4M dups, 0 differ).
+    # Deduplicate on protein-level fields. Field names are pre-rename here;
+    # import_score renames Uniprot_position/AA_ref/AA_alt afterward.
+    ht = ht.key_by("Uniprot_position", "AA_ref", "AA_alt", UNIPROT_ID_FIELD)
+    ht = ht.distinct()
+
+    # Determine which UniProt release matches each protein's sequence length.
+    # MisFit used Ensembl v104 protein sequences, selected in priority order:
+    # (1) UniProt canonical isoform, (2) MANE Select, (3) Ensembl canonical.
+    # Most match UniProt 2021_04; 61 match 2022_02; 26 match neither (partial
+    # structural coverage — max_aa_pos < seq_len in both releases).
+    _uni_select = ["uniprot_id", "isoform_canonical", "sequence"]
+    seq_len_tables = {}
+    for release in ["2021_04", "2022_02"]:
+        sprot = UNIPROT_MAPPING_RESOURCES[release]["sprot"].ht().select(*_uni_select)
+        trembl = UNIPROT_MAPPING_RESOURCES[release]["trembl"].ht().select(*_uni_select)
+        uni = sprot.union(trembl)
+        uni = uni.filter(uni.isoform_canonical)
+        seq_len_tables[release] = uni.group_by("uniprot_id").aggregate(
+            seq_len=hl.agg.max(hl.len(uni.sequence))
+        )
+
+    # Per-protein max aa_pos (field is still "Uniprot_position" pre-rename).
+    protein_max = ht.group_by(UNIPROT_ID_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(ht["Uniprot_position"])
+    )
+    protein_max = protein_max.annotate(
+        len_2021_04=seq_len_tables["2021_04"][protein_max[UNIPROT_ID_FIELD]].seq_len,
+        len_2022_02=seq_len_tables["2022_02"][protein_max[UNIPROT_ID_FIELD]].seq_len,
+    )
+    protein_max = protein_max.annotate(
+        uniprot_version=(
+            hl.case()
+            .when(protein_max.max_aa_pos == protein_max.len_2021_04, "2021_04")
+            .when(protein_max.max_aa_pos == protein_max.len_2022_02, "2022_02")
+            .or_missing()
+        )
+    )
+    version_map = protein_max.key_by(UNIPROT_ID_FIELD).select("uniprot_version")
+
+    ht = ht.annotate(
+        uniprot_version=version_map[ht[UNIPROT_ID_FIELD]].uniprot_version,
+        ensembl_version=hl.literal("104"),
     )
 
     return ht
@@ -1558,39 +1622,128 @@ def parse_mpc(ht: hl.Table) -> hl.Table:
     return ht.rename({"transcript": ENSEMBL_TRANSCRIPT_ID_FIELD})
 
 
+def build_gencode_cds_overlap_ht(
+    gencode_gtf_path: str,
+    output_path: str,
+    overwrite: bool = False,
+) -> hl.Table:
+    """
+    Build a locus-level table of CDS-overlapping transcripts from a GENCODE GTF.
+
+    For each locus that falls within a CDS exon, collects the set of overlapping
+    transcripts with gene identifiers. The result is keyed by locus with an array
+    of structs containing enst, ensg, and gene_symbol.
+
+    :param gencode_gtf_path: Path to the GENCODE GTF file.
+    :param output_path: GCS path to write the output Hail Table.
+    :param overwrite: Whether to overwrite an existing table at output_path.
+    :return: A Hail Table keyed by locus with a ``cds_transcripts`` field.
+    """
+    logger.info(f"Importing GTF from {gencode_gtf_path}...")
+    gtf_ht = hl.experimental.import_gtf(
+        gencode_gtf_path,
+        reference_genome="GRCh38",
+        skip_invalid_contigs=True,
+        force=True,
+    )
+
+    # Filter to CDS features only.
+    gtf_ht = gtf_ht.filter(gtf_ht.feature == "CDS")
+
+    # Strip version suffixes from transcript_id and gene_id.
+    gtf_ht = gtf_ht.annotate(
+        transcript_id=gtf_ht.transcript_id.split("\\.")[0],
+        gene_id=gtf_ht.gene_id.split("\\.")[0],
+        chrom=gtf_ht.interval.start.contig,
+    )
+
+    # Group by (transcript, gene, chrom) and collect CDS intervals.
+    transcript_ht = gtf_ht.group_by(
+        "transcript_id", "gene_id", "chrom"
+    ).aggregate(
+        intervals=hl.agg.collect(gtf_ht.interval),
+        gene_name=hl.agg.take(gtf_ht.gene_name, 1)[0],
+    )
+    logger.info("Grouped CDS intervals by transcript.")
+
+    # Explode intervals to individual positions and create loci.
+    positions = transcript_ht.intervals.flatmap(
+        lambda x: hl.range(x.start.position, x.end.position + 1)
+    )
+    transcript_ht = transcript_ht.transmute(
+        loci=positions.map(
+            lambda p: hl.locus(
+                transcript_ht.chrom, p, reference_genome="GRCh38"
+            )
+        )
+    )
+    transcript_ht = transcript_ht.explode("loci")
+    transcript_ht = transcript_ht.transmute(locus=transcript_ht.loci)
+
+    # Group by locus and collect all overlapping transcripts.
+    cds_ht = transcript_ht.group_by("locus").aggregate(
+        cds_transcripts=hl.agg.collect(
+            hl.struct(
+                enst=transcript_ht.transcript_id,
+                ensg=transcript_ht.gene_id,
+                gene_symbol=transcript_ht.gene_name,
+            )
+        )
+    )
+    cds_ht = cds_ht.key_by("locus")
+    cds_ht = cds_ht.repartition(100)
+
+    logger.info(f"Writing CDS overlap table to {output_path}...")
+    cds_ht = cds_ht.checkpoint(output_path, overwrite=overwrite)
+    logger.info(f"Done. {cds_ht.count()} loci with CDS overlap.")
+
+    return cds_ht
+
+
 def parse_cadd(ht: hl.Table) -> hl.Table:
     """
     Parse the CADD score.
 
     Original file format:
 
-        ##CADD GRCh38-v1.7 (c) University of Washington, Hudson-Alpha Institute for Biotechnology and Berlin Institute of Health at Charite - Universitatsmedizin Berlin 2013-2023. All rights reserved.
+        ##CADD GRCh38-v1.7 (c) University of Washington, Hudson-Alpha Institute
+        for Biotechnology and Berlin Institute of Health 2013-2023.
         #Chrom    Pos      Ref    Alt    RawScore    PHRED
-        1         10001    T      A      0.767991	 7.993
-        1         10001    T      C      0.799933	 8.285
-        1         10001    T      G      0.777613	 8.080
+        1         10001    T      A      0.767991    7.993
+        1         10001    T      C      0.799933    8.285
+        1         10001    T      G      0.777613    8.080
 
-    Expected `ht` input schema:
+    The source file contains all ~8.8B possible SNVs across the human reference
+    genome (3 alt alleles x ~3B positions). Each (locus, alleles) pair has exactly
+    one score — no duplicates. The file has no transcript or gene information;
+    CADD uses VEP internally with ``--per_gene`` but the pre-computed whole-genome
+    file only provides a single score per variant.
 
-        #Chrom    Pos      Ref    Alt    RawScore    PHRED
-        1         10001    T      A      0.767991	 7.993
-        1         10001    T      C      0.799933	 8.285
-        1         10001    T      G      0.777613	 8.080
+    Output schema when run through ``import_score`` with
+    ``get_scores_config()["cadd"]``::
 
-    Output schema when run through `import_score` with `get_scores_config()["cadd"]`:
+        Row fields:
+            'locus': locus<GRCh38>
+            'alleles': array<str>
+            'cds_transcripts': array<struct{enst: str, ensg: str, gene_symbol: str}>
+            'cadd_score': float64
+        Key: ['locus', 'alleles']
 
     .. note::
 
         - Used the GRCh38-v1.7 version of CADD.
-
-    .. note:: genetics-gym-final difference
-
-        The genetics-gym-final version (import_cadd.py) does a two-step select
-        (first to intermediate field names, then to locus/alleles/cadd_score).
-        This version does a single annotate step.
+        - ``RawScore`` is renamed to ``cadd_score``; rows with undefined scores
+          are filtered out.
+        - Annotated with GENCODE v44 CDS-overlapping transcripts via
+          ``GENCODE_V44_CDS_OVERLAP``. For each variant, ``cds_transcripts``
+          contains the array of GENCODE v44 transcripts whose CDS exons overlap
+          that locus (enst, ensg, gene_symbol). Variants outside any CDS have
+          ``cds_transcripts = missing``.
+        - No validation step needed: each (locus, alleles) pair is unique in the
+          source file, so annotation is a simple locus-level join.
 
     :param ht: The Hail Table to parse.
-    :return: A Hail Table with the CADD score.
+    :return: A Hail Table with the CADD score and CDS transcript annotations.
     """
     ht = ht.annotate(
         locus=hl.locus(
@@ -1600,6 +1753,10 @@ def parse_cadd(ht: hl.Table) -> hl.Table:
         cadd_score=hl.float(ht["RawScore"]),
     )
     ht = ht.filter(hl.is_defined(ht.cadd_score))
+
+    # Annotate with GENCODE v44 CDS-overlapping transcripts.
+    cds_ht = GENCODE_V44_CDS_OVERLAP.ht()
+    ht = ht.annotate(cds_transcripts=cds_ht[ht.locus].cds_transcripts)
 
     return ht
 
@@ -2045,6 +2202,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "repartition_partitions": 1000,
             "select_fields": [
                 "original_uniprot_isoform_id",
+                UNIPROT_ID_FIELD,
                 # uniprot_isoform is a key field after key_by — not re-selectable
                 *SCORE_FIELDS["esm1b"],
             ],
@@ -2084,10 +2242,10 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
                 "AA_alt": AA_ALT_FIELD,
             },
             "select_fields": [
-                "locus",
-                "alleles",
-                # aa_ref is a key field after key_by — not re-selectable
+                ENSEMBL_TRANSCRIPT_ID_FIELD,
                 UNIPROT_ISOFORM_FIELD,
+                "uniprot_version",
+                "ensembl_version",
                 *SCORE_FIELDS["misfit"],
             ],
         },
@@ -2189,6 +2347,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "path": CADD_PATH,
             "import_args": {"filter": "##", "force_bgz": True, "min_partitions": 1000},
             "parse_func": parse_cadd,
+            "select_fields": ["cds_transcripts", *SCORE_FIELDS["cadd"]],
         },
         "gpn_msa": {
             "path": GPN_MSA_PATH,
@@ -2270,6 +2429,14 @@ def main(args):
     overwrite = args.overwrite
     resources = args.resources
 
+    if args.build_gencode_v44_cds:
+        logger.info("Building GENCODE v44 CDS overlap table...")
+        build_gencode_cds_overlap_ht(
+            GENCODE_V44_GTF_PATH,
+            GENCODE_V44_CDS_OVERLAP.path,
+            overwrite=overwrite,
+        )
+
     scores_config = get_scores_config()
 
     if args.all_resources:
@@ -2279,7 +2446,7 @@ def main(args):
     do_import = args.do_import or (not args.do_import and not args.do_validate)
     do_validate = args.do_validate or (not args.do_import and not args.do_validate)
 
-    for r in resources:
+    for r in resources or []:
         resource_info = scores_config[r]
         ht = None
 
@@ -2386,6 +2553,14 @@ if __name__ == "__main__":
         help=(
             "Run the validation step (UniProt mapping checks). "
             "Reads from existing checkpoint HT if --import is not also specified."
+        ),
+        action="store_true",
+    )
+    parser.add_argument(
+        "--build-gencode-v44-cds",
+        help=(
+            "Build the GENCODE v44 CDS overlap table from the GTF. "
+            "This pre-builds a locus-level annotation table used by CADD import."
         ),
         action="store_true",
     )
