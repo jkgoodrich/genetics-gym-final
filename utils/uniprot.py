@@ -1067,9 +1067,8 @@ def make_uniprot_isoform_mapping(
 
     Automatically detects file format based on extension (.xml/.xml.gz for XML, .dat/.dat.gz for DAT).
 
-    Output table schema:
+    Output table schema::
 
-        ----------------------------------------
         Row fields:
             'id': str
             'uniprot_id': str
@@ -1087,9 +1086,9 @@ def make_uniprot_isoform_mapping(
             'ensembl_enst_id': str
             'features': array<struct{feature_type, location, start, end,
                 note, evidence, feature_id}> (only when parse_features=True)
-        ----------------------------------------
+
         Key: []
-        ----------------------------------------
+
 
     :param uniprot_file_path: The path to the UniProt XML or .dat file (local or distributed).
     :param tag_prefix: The prefix for the UniProt XML tags (e.g.,

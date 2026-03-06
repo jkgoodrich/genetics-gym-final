@@ -260,10 +260,9 @@ def validate_misfit_uniprot_mapping(ht: hl.Table) -> hl.Table:
     """
     Validate the MisFit UniProt isoform mapping by comparing sequence lengths.
 
-    Compares against:
-    1. UniProt 2021_04 canonical sequence length (primary mapping release).
-    2. GENCODE v38 (Ensembl v104) translation sequence length (the Ensembl release
-       MisFit used for gene/transcript selection).
+    Compares against UniProt 2021_04 canonical sequence length (primary mapping
+    release) and GENCODE v38 (Ensembl v104) translation sequence length (the
+    Ensembl release MisFit used for gene/transcript selection).
     """
     # Summarize per-protein: max aa_pos, resolved isoform ID, and enst.
     protein_ht = ht.group_by(

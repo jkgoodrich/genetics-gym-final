@@ -343,7 +343,7 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["esm1b"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
@@ -352,9 +352,9 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
             'original_uniprot_isoform_id': str
             'uniprot_id': str
             'esm1b': float64
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_isoform']
-        ----------------------------------------
+
 
     .. note::
 
@@ -408,7 +408,7 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["misfit"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
@@ -420,9 +420,9 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
             'ensembl_version': str
             'MisFit_D': float64
             'MisFit_S': float64
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-        ----------------------------------------
+
 
     .. note::
 
@@ -539,7 +539,7 @@ def parse_popeve(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["popeve"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
@@ -550,9 +550,9 @@ def parse_popeve(ht: hl.Table) -> hl.Table:
             'NP': str
             'popped_EVE': float64
             'popped_ESM_1v': float64
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt']
-        ----------------------------------------
+
 
     .. note::
 
@@ -581,7 +581,7 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
 
     `ht` input schema:
 
-        ----------------------------------------
+
         Row fields:
             'uniprot': str
             'pdbid': str
@@ -591,22 +591,22 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
             'score_ml_fermi': float64
             'score_ml': float64
             'b_factors': float64
-        ----------------------------------------
+
         Key: ['uniprot', 'variant']
-        ----------------------------------------
+
 
     Output schema when run through `import_score` with `get_scores_config()["rasp"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
             'uniprot_id': str
             'rasp_score': float64
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-        ----------------------------------------
+
 
     .. note::
 
@@ -656,16 +656,16 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["cpt"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
             'uniprot_entry': str
             'cpt1_score': float64
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_entry']
-        ----------------------------------------
+
 
     .. note::
 
@@ -698,7 +698,7 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
 
     `ht` input schema:
 
-        ----------------------------------------
+
         Row fields:
             'AF_structure_name': str
             'uniprot': str
@@ -708,32 +708,32 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
             'ref_log_p': float64
             'alt_log_p': float64
             'proteinmpnn_llr': float64
-        ----------------------------------------
+
         Key: ['uniprot', 'aa_pos', 'aa_ref', 'aa_alt']
-        ----------------------------------------
+
 
     `af2_path` input schema:
 
-        ----------------------------------------
+
         Row fields:
             'uniprot_isoform': str
             'uniprot_id': str
-        ----------------------------------------
+
         Key: ['uniprot_id']
-        ----------------------------------------
+
 
     Output schema when run through `import_score` with `get_scores_config()["proteinmpnn"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
             'uniprot_id': str
             'proteinmpnn_llr': float64
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-        ----------------------------------------
+
 
     .. note::
 
@@ -770,15 +770,15 @@ def parse_revel(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["revel"]`:
 
-        ----------------------------------------
+
         Row fields:
             'locus': locus<GRCh38>
             'alleles': array<str>
             'enst': str
             'revel': float64
-        ----------------------------------------
+
         Key: ['locus', 'alleles', 'enst']
-        ----------------------------------------
+
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the REVEL score.
@@ -820,7 +820,7 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["pai3d"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
@@ -828,9 +828,9 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
             'enst': str
             'score_PAI3D': float64
             'percentile_PAI3D': float64
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
-        ----------------------------------------
+
 
     .. note::
 
@@ -878,7 +878,7 @@ def parse_polyphen(ht: hl.Table) -> hl.Table:
 
     Output schema:
 
-        ----------------------------------------
+
         Row fields:
             'locus': locus<GRCh38>
             'alleles': array<str>
@@ -886,9 +886,9 @@ def parse_polyphen(ht: hl.Table) -> hl.Table:
             'ensg': str
             'gene_symbol': str
             'polyphen_score': float64
-        ----------------------------------------
+
         Key: ['locus', 'alleles', 'enst']
-        ----------------------------------------
+
 
     .. note::
 
@@ -934,7 +934,7 @@ def parse_sift(ht: hl.Table) -> hl.Table:
 
     Output schema:
 
-        ----------------------------------------
+
         Row fields:
             'locus': locus<GRCh38>
             'alleles': array<str>
@@ -942,9 +942,9 @@ def parse_sift(ht: hl.Table) -> hl.Table:
             'ensg': str
             'gene_symbol': str
             'sift_score': float64
-        ----------------------------------------
+
         Key: ['locus', 'alleles', 'enst']
-        ----------------------------------------
+
 
     .. note::
 
@@ -983,15 +983,15 @@ def parse_mpc(ht: hl.Table) -> hl.Table:
 
     Output schema:
 
-        ----------------------------------------
+
         Row fields:
             'locus': locus<GRCh38>
             'alleles': array<str>
             'enst': str
             'mpc': float64
-        ----------------------------------------
+
         Key: ['locus', 'alleles', 'enst']
-        ----------------------------------------
+
 
     The v4.1.1 MPC HT (gs://gcp-public-data--gnomad/papers/2026-rmc/) is keyed by
     (locus, alleles, transcript) and uses the field name 'transcript' instead of
@@ -1082,14 +1082,14 @@ def parse_gpn_msa(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["gpn_msa"]`:
 
-        ----------------------------------------
+
         Row fields:
             'locus': locus<GRCh38>
             'alleles': array<str>
             'gpn_msa_score': float64
-        ----------------------------------------
+
         Key: ['locus', 'alleles']
-        ----------------------------------------
+
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the GPN-MSA score.
@@ -1119,7 +1119,7 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["am_isos"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
@@ -1127,9 +1127,9 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
             'enst': str
             'AM_score': float64
             'enst_orig': str
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
-        ----------------------------------------
+
 
     .. note::
 
@@ -1176,7 +1176,7 @@ def parse_am_canonical(ht: hl.Table) -> hl.Table:
 
     Output schema when run through `import_score` with `get_scores_config()["am_canonical"]`:
 
-        ----------------------------------------
+
         Row fields:
             'aa_pos': int32
             'aa_ref': str
@@ -1184,9 +1184,9 @@ def parse_am_canonical(ht: hl.Table) -> hl.Table:
             'uniprot_id': str
             'AM_score': float64
             'consequence': str
-        ----------------------------------------
+
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-        ----------------------------------------
+
 
     .. note::
 

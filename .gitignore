@@ -1,1 +1,9 @@
 genetics-gym.code-workspace
+
+# Sphinx docs build output
+docs/html/
+docs/api_reference/
+
+# Python
+__pycache__/
+*.pyc
