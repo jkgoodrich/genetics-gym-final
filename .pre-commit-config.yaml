@@ -1,5 +1,5 @@
 ---
-exclude: "^data_preprocessing/"
+exclude: "^data_preprocessing_OLD/"
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.3.0

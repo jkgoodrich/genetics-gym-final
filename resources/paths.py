@@ -24,4 +24,4 @@ FORMATTED_VSM_HT_PATHS = {
     "RASP_PATH": f"{WRITE_VSM_TABLES_PATH}/rasp_scores.ht",
     "REVEL_PATH": f"{WRITE_VSM_TABLES_PATH}/revel_enst.ht",
 }
-"""Formatted VSM HT output paths from data_preprocessing/VSMs/1_import_each_VSM_to_ht."""
+"""Formatted VSM HT output paths keyed by score name."""

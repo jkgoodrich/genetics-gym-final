@@ -24,12 +24,13 @@ genetics-gym-final/
 │   ├── validation.py             # validate_*(), log_*(), shared helpers, validator registries
 │   ├── linkers.py                # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
 │   └── uniprot.py                # UniProt XML/DAT parsing, API queries, isoform mapping
-├── import_vsm.py                 # CLI: import raw scores → checkpoint HTs
-├── validate_vsm.py               # CLI: validate imported scores (UniProt mapping checks)
-├── create_linkers.py             # CLI: build GENCODE + UniProt linker tables
-├── map_vsm.py                    # CLI: join VSM tables with linkers (placeholder)
+├── data_preprocessing/           # CLI entry-point scripts
+│   ├── import_vsm.py             # CLI: import raw scores → checkpoint HTs
+│   ├── validate_vsm.py           # CLI: validate imported scores (UniProt mapping checks)
+│   ├── create_linkers.py         # CLI: build GENCODE + UniProt linker tables
+│   └── map_vsm.py                # CLI: join VSM tables with linkers (placeholder)
 ├── score_methods.md              # Score documentation
-└── data_preprocessing/           # LEGACY (kept for reference, not used)
+└── data_preprocessing_OLD/       # LEGACY (kept for reference, not used)
     ├── import_scores.py          # Original monolith (2579 lines)
     ├── linkers/                  # Original linker scripts
     └── VSMs/                     # Original per-score import scripts
@@ -54,30 +55,30 @@ zip -r /tmp/pyfiles.zip gnomad/ -x '*.pyc' '*__pycache__*' '*.DS_Store'
 
 # Import example (use absolute path for script):
 hailctl dataproc submit jg3 \
-  /Users/jgoodric/PycharmProjects/genetics-gym-final/import_vsm.py \
+  /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/import_vsm.py \
   --pyfiles /tmp/pyfiles.zip -- --resources esm1b --overwrite
 
 # Validate example:
 hailctl dataproc submit jg3 \
-  /Users/jgoodric/PycharmProjects/genetics-gym-final/validate_vsm.py \
+  /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/validate_vsm.py \
   --pyfiles /tmp/pyfiles.zip -- --resources esm1b --query-reasons
 
 # Create linkers example:
 hailctl dataproc submit jg3 \
-  /Users/jgoodric/PycharmProjects/genetics-gym-final/create_linkers.py \
+  /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/create_linkers.py \
   --pyfiles /tmp/pyfiles.zip -- --build-gencode-v44-cds --overwrite
 ```
 
 ## CLI Entry Points
 
-### import_vsm.py
+### data_preprocessing/import_vsm.py
 ```
 --resources <name> [<name> ...]   # Scores to import
 --all-resources                    # Import all scores
 --overwrite                        # Overwrite existing output
 ```
 
-### validate_vsm.py
+### data_preprocessing/validate_vsm.py
 ```
 --resources <name> [<name> ...]   # Scores to validate
 --all-resources                    # Validate all scores
@@ -85,7 +86,7 @@ hailctl dataproc submit jg3 \
 --overwrite                        # Overwrite validation output
 ```
 
-### create_linkers.py
+### data_preprocessing/create_linkers.py
 ```
 --build-gencode-tables             # Build GENCODE CDS/transcripts/translations/positions
 --gencode-version v39              # GENCODE version (default: v39)
@@ -142,7 +143,7 @@ gs://gnomad-julia/genetics_gym/              # project root
 
 # Output tables
 gs://gnomad-julia/genetics_gym/vsm_tables/   # WRITE_VSM_TABLES_PATH
-gs://gnomad-julia/genetics_gym/imported_vsm/ # checkpoint HTs from import_vsm.py
+gs://gnomad-julia/genetics_gym/imported_vsm/ # checkpoint HTs from data_preprocessing/import_vsm.py
 
 # Linker tables (completed)
 gs://gnomad-julia/genetics_gym/linkers/gencode_v39_positions.ht          # 125M rows
@@ -190,7 +191,7 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 
 ## Code Style & Pre-commit
 
-`.pre-commit-config.yaml` enforces formatting on all non-legacy code (top-level `exclude: "^data_preprocessing/"`):
+`.pre-commit-config.yaml` enforces formatting on all non-legacy code (top-level `exclude: "^data_preprocessing_OLD/"`):
 - **black** (24.3.0, `--preview`)
 - **isort** (5.12.0, `--profile black`)
 - **pydocstyle** (`--convention=pep257`) — all public modules, packages, functions, and classes need docstrings

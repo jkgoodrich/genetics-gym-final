@@ -1,6 +1,6 @@
 # Missense Score Methods Reference
 
-This document describes each variant effect prediction score imported by `import_scores.py`, including input format, identifier versions, key fields, and score directionality.
+This document describes each variant effect prediction score imported by `data_preprocessing/import_vsm.py`, including input format, identifier versions, key fields, and score directionality.
 
 ---
 
