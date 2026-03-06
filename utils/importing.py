@@ -26,7 +26,6 @@ from resources.resources import (
     CADD_PATH,
     CPT_PATH,
     ESM1B_PATH,
-    GENCODE_V44_CDS_OVERLAP,
     GPN_MSA_PATH,
     MISFIT_PATH,
     MPC,
@@ -36,8 +35,9 @@ from resources.resources import (
     PROTEINMPNN,
     RASP,
     REVEL_PATH,
-    UNIPROT_MAPPING_RESOURCES,
     VEP_ANNOTATED_CONTEXT,
+    get_gencode_resource,
+    get_uniprot_resource,
 )
 
 logging.basicConfig(
@@ -370,7 +370,7 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
     # Key the sprot HT to match ESM1B's raw 'uniprot' field format:
     #   - canonical isoforms: bare accession (e.g. "O75030")
     #   - non-canonical isoforms: full isoform ID (e.g. "O75030-2")
-    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht()
+    uniprot_ht = get_uniprot_resource("mapping", "2021_04", "sprot").ht()
     map_ht = uniprot_ht.key_by(
         esm1b_uniprot_id=hl.if_else(
             uniprot_ht.isoform_canonical,
@@ -450,10 +450,12 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     # differences in protein_existence (int32 vs str) and features.start/end.
     _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical"]
     uniprot_ht = (
-        UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"]
+        get_uniprot_resource("mapping", "2021_04", "sprot")
         .ht()
         .select(*_select)
-        .union(UNIPROT_MAPPING_RESOURCES["2021_04"]["trembl"].ht().select(*_select))
+        .union(
+            get_uniprot_resource("mapping", "2021_04", "trembl").ht().select(*_select)
+        )
     )
     canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
     ht = ht.annotate(
@@ -481,8 +483,12 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     _uni_select = ["uniprot_id", "isoform_canonical", "sequence"]
     seq_len_tables = {}
     for release in ["2021_04", "2022_02"]:
-        sprot = UNIPROT_MAPPING_RESOURCES[release]["sprot"].ht().select(*_uni_select)
-        trembl = UNIPROT_MAPPING_RESOURCES[release]["trembl"].ht().select(*_uni_select)
+        sprot = (
+            get_uniprot_resource("mapping", release, "sprot").ht().select(*_uni_select)
+        )
+        trembl = (
+            get_uniprot_resource("mapping", release, "trembl").ht().select(*_uni_select)
+        )
         uni = sprot.union(trembl)
         uni = uni.filter(uni.isoform_canonical)
         seq_len_tables[release] = uni.group_by("uniprot_id").aggregate(
@@ -1030,7 +1036,7 @@ def parse_cadd(ht: hl.Table) -> hl.Table:
     ht = ht.filter(hl.is_defined(ht.cadd_score))
 
     # Annotate with GENCODE v44 CDS-overlapping transcripts.
-    cds_ht = GENCODE_V44_CDS_OVERLAP.ht()
+    cds_ht = get_gencode_resource("v44", "cds_overlap").ht()
     ht = ht.annotate(cds_transcripts=cds_ht[ht.locus].cds_transcripts)
 
     return ht

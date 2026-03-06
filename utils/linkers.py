@@ -23,26 +23,6 @@ from gnomad.utils.constraint import (
 from gnomad.utils.vep import CSQ_CODING, process_consequences
 from pyspark.sql.functions import explode, split
 
-from resources.resources import (
-    GENCODE_CDS,
-    GENCODE_GTF_PATH,
-    GENCODE_POSITIONS,
-    GENCODE_TRANSCRIPTS,
-    GENCODE_TRANSCRIPTS_FASTA_PATH,
-    GENCODE_TRANSLATIONS,
-    GENCODE_TRANSLATIONS_FASTA_PATH,
-    GENCODE_UNIPROT_MAP,
-    GENCODE_V38_CDS,
-    GENCODE_V38_GTF_PATH,
-    GENCODE_V38_TRANSCRIPTS,
-    GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
-    GENCODE_V38_TRANSLATIONS,
-    GENCODE_V38_TRANSLATIONS_FASTA_PATH,
-    GENCODE_V39_CDS_OVERLAP,
-    GENCODE_V44_CDS_OVERLAP,
-    GENCODE_V44_GTF_PATH,
-)
-
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",
     datefmt="%m/%d/%Y %I:%M:%S %p",
@@ -51,37 +31,9 @@ logger = logging.getLogger("genetics_gym_linkers")
 logger.setLevel(logging.INFO)
 
 
-# GENCODE version configuration.
-GENCODE_VERSIONS = {
-    "v39": {
-        "transcripts_fasta": GENCODE_TRANSCRIPTS_FASTA_PATH,
-        "translations_fasta": GENCODE_TRANSLATIONS_FASTA_PATH,
-        "gtf": GENCODE_GTF_PATH,
-        "transcripts": GENCODE_TRANSCRIPTS,
-        "translations": GENCODE_TRANSLATIONS,
-        "cds": GENCODE_CDS,
-        "positions": GENCODE_POSITIONS,
-        "uniprot_map": GENCODE_UNIPROT_MAP,
-        "cds_overlap": GENCODE_V39_CDS_OVERLAP,
-    },
-    "v38": {
-        "transcripts_fasta": GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
-        "translations_fasta": GENCODE_V38_TRANSLATIONS_FASTA_PATH,
-        "gtf": GENCODE_V38_GTF_PATH,
-        "transcripts": GENCODE_V38_TRANSCRIPTS,
-        "translations": GENCODE_V38_TRANSLATIONS,
-        "cds": GENCODE_V38_CDS,
-    },
-    "v44": {
-        "gtf": GENCODE_V44_GTF_PATH,
-        "cds_overlap": GENCODE_V44_CDS_OVERLAP,
-    },
-}
-
-
 # Column names for the GENCODE transcripts FASTA Hail Table.
 # Header format: >ENST|ENSG|HAVANA_G|HAVANA_T|TRANSCRIPT|GENE|NTLENGTH|UTR5:x-y|CDS:x-y|UTR3:x-y
-COLNAMES_TRANSCRIPTS = [
+GENCODE_TRANSCRIPTS_COLNAMES = [
     "enst",
     "ensg",
     "havana_g",
@@ -96,7 +48,7 @@ COLNAMES_TRANSCRIPTS = [
 
 # Column names for the GENCODE translations FASTA Hail Table.
 # Header format: >ENSP|ENST|ENSG|HAVANA_G|HAVANA_T|TRANSCRIPT|GENE|AALENGTH
-COLNAMES_TRANSLATIONS = [
+GENCODE_TRANSLATIONS_COLNAMES = [
     "ensp",
     "enst",
     "ensg",
@@ -164,7 +116,7 @@ def convert_gencode_transcripts_fasta_to_table(fasta_file: str) -> hl.Table:
     :return: Hail Table with fields: enst, ensg, gene, sequence, cds_sequence,
         utr5, cds, utr3 (each as array<int> of [start, end]).
     """
-    ht = convert_fasta_to_table(fasta_file, COLNAMES_TRANSCRIPTS)
+    ht = convert_fasta_to_table(fasta_file, GENCODE_TRANSCRIPTS_COLNAMES)
 
     # Organize the UTR5/CDS/UTR3 indices.
     # The three index fields can appear in any order depending on transcript
@@ -223,7 +175,7 @@ def make_gencode_cds_table(
     :param transcripts_ht: Hail Table from
         ``convert_gencode_transcripts_fasta_to_table``.
     :param translations_ht: Hail Table from ``convert_fasta_to_table`` with
-        COLNAMES_TRANSLATIONS columns (must have ``enst`` and ``sequence``).
+        GENCODE_TRANSLATIONS_COLNAMES columns (must have ``enst`` and ``sequence``).
     :param gencode_gtf_ht: Hail Table from ``hl.experimental.import_gtf``
         (must have ``interval``, ``feature``, ``transcript_id``, ``strand``).
     :return: Hail Table with one row per transcript, including fields::
@@ -511,7 +463,7 @@ def convert_aa_three_to_one(ht):
     )
 
 
-def build_everything_raw_ht(context_ht, cov_ht, meth_ht, mut_ht):
+def build_base_context_raw_ht(context_ht, cov_ht, meth_ht, mut_ht):
     """Build the base context table from VEP-annotated context.
 
     Filters to coding SNVs on autosomes + chrX, annotates coverage,
@@ -582,14 +534,14 @@ def build_everything_raw_ht(context_ht, cov_ht, meth_ht, mut_ht):
     return context_ht
 
 
-def build_everything_ht(ht):
+def build_base_context_ht(ht):
     """Build the everything table from everything_raw.
 
     Filters to MANE select + ENST coding transcripts, explodes to one row
     per transcript, extracts UniProt isoform and amino acid info from HGVSp,
     and converts amino acid codes from 3-letter to 1-letter.
 
-    :param ht: Hail Table from ``build_everything_raw_ht``.
+    :param ht: Hail Table from ``build_base_context_raw_ht``.
     :return: Hail Table with one row per variant × transcript.
     """
     # Filter transcript consequences to MANE select + ENST + coding.
@@ -634,8 +586,8 @@ def build_missense_transcript_linker(ht):
     Explodes VEP transcript consequences, filters to missense variants
     with ENST transcripts, and selects gene/transcript annotations.
 
-    :param ht: Hail Table from ``build_everything_raw_ht``
-        (or read from ``EVERYTHING_RAW``).
+    :param ht: Hail Table from ``build_base_context_raw_ht``
+        (or read from ``BASE_CONTEXT_RAW_HT``).
     :return: Hail Table keyed by (locus, alleles, enst).
     """
     # Explode transcript consequences.

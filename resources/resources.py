@@ -7,125 +7,165 @@ from gnomad.resources.resource_utils import ExpressionResource, TableResource
 # UniProt resource paths
 ########################################################################################
 
-UNIPROT_MAPPING_RESOURCES = {
-    "2021_02": {
-        "sprot": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_02.ht"
-        ),
-        "trembl": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_02.ht"
-        ),
-    },
-    "2021_03": {
-        "sprot": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_03.ht"
-        ),
-        "trembl": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_03.ht"
-        ),
-    },
-    "2021_04": {
-        "sprot": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_04.ht"
-        ),
-        "trembl": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_04.ht"
-        ),
-    },
-    "2022_01": {
-        "sprot": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_01.ht"
-        ),
-        "trembl": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_01.ht"
-        ),
-    },
-    "2022_02": {
-        "sprot": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_02.ht"
-        ),
-        "trembl": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_02.ht"
-        ),
-    },
+_UNIPROT_BASE = "gs://gnomad-julia/genetics_gym/resources"
+
+UNIPROT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02", "2025_10"]
+
+# Releases that have raw TrEMBL DAT files (may be deleted after extraction).
+_UNIPROT_DAT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02"]
+
+# Input path overrides for releases with non-standard file names.
+_UNIPROT_INPUT_OVERRIDES = {
     "2025_10": {
-        "sprot": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2025_10.ht"
+        "sprot": (
+            f"{_UNIPROT_BASE}/uniprot_sprot-only2025_10/uniprot_sprot_human.xml.gz"
         ),
-        "trembl": TableResource(
-            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2025_10.ht"
+        "trembl": (
+            f"{_UNIPROT_BASE}/uniprot_sprot-only2025_10/uniprot_trembl_human.xml.gz"
         ),
     },
 }
+
+# Composite mapping keys (joined releases).
+_UNIPROT_COMPOSITE_MAPPINGS = {
+    "2021_02/2025_10": f"{_UNIPROT_BASE}/uniprot-2021_02_vs_2025_10.ht",
+    "2021_04/2025_10": f"{_UNIPROT_BASE}/uniprot-2021_04_vs_2025_10.ht",
+}
+
+_UNIPROT_RESOURCE_TYPES = ["dat", "input", "isoform_fasta", "mapping", "xml_tag_prefix"]
+
+
+def get_uniprot_resource(resource_type, release, db=None):
+    """Look up a UniProt resource path or TableResource by type, release, and db.
+
+    Returns a ``TableResource`` for ``mapping`` keys and a plain string for all
+    others. For ``mapping`` with a composite release key (e.g. ``"2021_02/2025_10"``),
+    pass the composite string as *release* with no *db*.
+    """
+    if resource_type not in _UNIPROT_RESOURCE_TYPES:
+        raise ValueError(
+            f"Unknown resource type {resource_type!r}. "
+            f"Available: {_UNIPROT_RESOURCE_TYPES}"
+        )
+
+    # Composite mapping keys (joined releases).
+    if resource_type == "mapping" and "/" in release:
+        if release not in _UNIPROT_COMPOSITE_MAPPINGS:
+            raise ValueError(
+                f"Composite mapping {release!r} not found. "
+                f"Available: {list(_UNIPROT_COMPOSITE_MAPPINGS.keys())}"
+            )
+        return TableResource(_UNIPROT_COMPOSITE_MAPPINGS[release])
+
+    if release not in UNIPROT_RELEASES:
+        raise ValueError(
+            f"Release {release!r} not found. Available: {UNIPROT_RELEASES}"
+        )
+
+    release_dir = f"{_UNIPROT_BASE}/uniprot_sprot-only{release}"
+
+    if resource_type == "dat":
+        if release not in _UNIPROT_DAT_RELEASES:
+            raise ValueError(
+                f"Release {release!r} does not have DAT files. "
+                f"Available: {_UNIPROT_DAT_RELEASES}"
+            )
+        if db is None or db != "trembl":
+            raise ValueError("DAT files are only available for db='trembl'.")
+        return f"{release_dir}/uniprot_trembl.dat.gz"
+
+    if resource_type == "input":
+        if db is None:
+            raise ValueError("Must specify db for 'input' resource type.")
+        if db not in ("sprot", "trembl"):
+            raise ValueError(f"Unknown database {db!r}. Use 'sprot' or 'trembl'.")
+        if release in _UNIPROT_INPUT_OVERRIDES:
+            return _UNIPROT_INPUT_OVERRIDES[release][db]
+        if db == "sprot":
+            return f"{release_dir}/uniprot_sprot.xml.gz"
+        return f"{release_dir}/uniprot_trembl_human.dat.gz"
+
+    if resource_type == "isoform_fasta":
+        return f"{release_dir}/uniprot_sprot_varsplic.fasta.gz"
+
+    if resource_type == "mapping":
+        if db is None:
+            raise ValueError("Must specify db for 'mapping' resource type.")
+        if db not in ("sprot", "trembl"):
+            raise ValueError(f"Unknown database {db!r}. Use 'sprot' or 'trembl'.")
+        return TableResource(f"{_UNIPROT_BASE}/uniprot_{db}-{release}.ht")
+
+    # xml_tag_prefix: https for 2025+, http for earlier releases.
+    if release == "2025_10":
+        return "{https://uniprot.org/uniprot}"
+    return "{http://uniprot.org/uniprot}"
+
 
 ########################################################################################
 # GENCODE resource paths
 ########################################################################################
 
-GENCODE_TRANSCRIPTS_FASTA_PATH = (
-    "gs://gnomad-julia/proemis3d/resources/gencode.v39.pc_transcripts.fa.gz"
-)
-GENCODE_TRANSLATIONS_FASTA_PATH = (
-    "gs://gnomad-julia/proemis3d/resources/gencode.v39.pc_translations.fa.gz"
-)
-GENCODE_GTF_PATH = "gs://gcp-public-data--gnomad/resources/grch38/gencode/gencode.v39.annotation.gtf.gz"
+_GENCODE_INPUT_BASE = "gs://gnomad-julia/genetics_gym/resources"
+_GENCODE_LINKER_BASE = "gs://gnomad-julia/genetics_gym/linkers"
+_GENCODE_INTERMEDIATE_BASE = f"{_GENCODE_LINKER_BASE}/intermediate"
 
-# Output paths for GENCODE mapping Hail Tables.
-GENCODE_TRANSCRIPTS = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v39_transcripts.ht"
-)
-GENCODE_TRANSLATIONS = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v39_translations.ht"
-)
-GENCODE_CDS = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v39_cds.ht"
-)
-GENCODE_POSITIONS = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/gencode_v39_positions.ht"
-)
-GENCODE_UNIPROT_MAP = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/gencode_v39_uniprot_map.ht"
-)
-GENCODE_V39_CDS_OVERLAP = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/gencode_v39_cds_overlap.ht"
-)
+GENCODE_VERSIONS = ["v38", "v39", "v44"]
 
-# GENCODE v38 resources (Ensembl v104, used by MisFit).
-GENCODE_V38_TRANSCRIPTS_FASTA_PATH = (
-    "gs://gnomad-julia/genetics_gym/resources/gencode.v38.pc_transcripts.fa.gz"
-)
-GENCODE_V38_TRANSLATIONS_FASTA_PATH = (
-    "gs://gnomad-julia/genetics_gym/resources/gencode.v38.pc_translations.fa.gz"
-)
-GENCODE_V38_GTF_PATH = (
-    "gs://gnomad-julia/genetics_gym/resources/gencode.v38.annotation.gtf.gz"
-)
+# Keys that return a TableResource; all others return a plain string path.
+_GENCODE_TABLE_RESOURCE_KEYS = {
+    "transcripts",
+    "translations",
+    "cds",
+    "positions",
+    "uniprot_map",
+    "cds_overlap",
+}
 
-# Output paths for GENCODE v38 mapping Hail Tables.
-GENCODE_V38_TRANSCRIPTS = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v38_transcripts.ht"
-)
-GENCODE_V38_TRANSLATIONS = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v38_translations.ht"
-)
-GENCODE_V38_CDS = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v38_cds.ht"
-)
 
-# GENCODE v44 resources.
-GENCODE_V44_GTF_PATH = (
-    "gs://gnomad-julia/genetics_gym/resources/gencode.v44.annotation.gtf.gz"
-)
-GENCODE_V44_CDS_OVERLAP = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/gencode_v44_cds_overlap.ht"
-)
+def get_gencode_resource(version, key):
+    """Look up a GENCODE resource path or TableResource by version and key.
+
+    Returns a ``TableResource`` for output HT keys (transcripts, translations,
+    cds, positions, uniprot_map, cds_overlap) and a plain string path for input
+    keys (transcripts_fasta, translations_fasta, gtf).
+    """
+    if version not in GENCODE_VERSIONS:
+        raise ValueError(
+            f"GENCODE version {version!r} not found. " f"Available: {GENCODE_VERSIONS}"
+        )
+    _paths = {
+        "transcripts_fasta": (
+            f"{_GENCODE_INPUT_BASE}/gencode.{version}.pc_transcripts.fa.gz"
+        ),
+        "translations_fasta": (
+            f"{_GENCODE_INPUT_BASE}/gencode.{version}.pc_translations.fa.gz"
+        ),
+        "gtf": f"{_GENCODE_INPUT_BASE}/gencode.{version}.annotation.gtf.gz",
+        "transcripts": (
+            f"{_GENCODE_INTERMEDIATE_BASE}/gencode_{version}_transcripts.ht"
+        ),
+        "translations": (
+            f"{_GENCODE_INTERMEDIATE_BASE}/gencode_{version}_translations.ht"
+        ),
+        "cds": f"{_GENCODE_INTERMEDIATE_BASE}/gencode_{version}_cds.ht",
+        "positions": f"{_GENCODE_LINKER_BASE}/gencode_{version}_positions.ht",
+        "uniprot_map": f"{_GENCODE_LINKER_BASE}/gencode_{version}_uniprot_map.ht",
+        "cds_overlap": f"{_GENCODE_LINKER_BASE}/gencode_{version}_cds_overlap.ht",
+    }
+    if key not in _paths:
+        raise ValueError(f"Key {key!r} not found. Available: {list(_paths.keys())}")
+    path = _paths[key]
+    if key in _GENCODE_TABLE_RESOURCE_KEYS:
+        return TableResource(path)
+    return path
+
 
 ########################################################################################
 # Linker and base HT paths
 ########################################################################################
 
-EVERYTHING_RAW = TableResource("gs://missense-scoring/mutation/everything_raw.ht")
-EVERYTHING = TableResource("gs://missense-scoring/mutation/everything.ht")
+BASE_CONTEXT_RAW_HT = TableResource("gs://missense-scoring/mutation/everything_raw.ht")
+BASE_CONTEXT_HT = TableResource("gs://missense-scoring/mutation/everything.ht")
 BASE = TableResource("gs://gnomad-julia/genetics_gym/linkers/vsm_base_em_gene.ht")
 KEYED_BASE = TableResource(
     "gs://gnomad-tmp-4day/genetics_gym/linkers/vsm_base_em_gene_keyed.ht"
@@ -138,14 +178,16 @@ MISSENSE_TRANSCRIPT_LINKER = TableResource(
 )
 
 # Input tables for base context builder.
-COVERAGE_HT_PATH = (
+COVERAGE_HT = TableResource(
     "gs://gcp-public-data--gnomad/release/4.0/coverage/exomes/"
     "gnomad.exomes.v4.0.coverage.ht"
 )
-METHYLATION_HT_PATH = (
+METHYLATION_HT = TableResource(
     "gs://gcp-public-data--gnomad/resources/grch38/methylation_sites/methylation.ht"
 )
-MUTATION_RATE_HT_PATH = "gs://missense-scoring/mutation/gnomad.v4.0.mutation_rate.ht"
+MUTATION_RATE_HT = TableResource(
+    "gs://missense-scoring/mutation/gnomad.v4.0.mutation_rate.ht"
+)
 
 ########################################################################################
 # Missense score resource paths
