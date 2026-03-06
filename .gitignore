@@ -8,5 +8,8 @@ docs/api_reference/
 __pycache__/
 *.pyc
 
+# Claude Code
+.claude/
+
 # macOS
 .DS_Store

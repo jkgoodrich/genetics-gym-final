@@ -5,9 +5,9 @@
 Pipeline for importing, formatting, and analyzing missense variant scores (VSMs) across ~15 predictors. Outputs Hail Tables and TSVs for downstream analysis. Uses GRCh38.
 
 Key repos:
-- **genetics-gym-final** (`/Users/jgoodric/PycharmProjects/genetics-gym-final`) — this repo
-- **gnomad_methods** (`/Users/jgoodric/PycharmProjects/gnomad_methods`) — shared gnomAD utilities (zipped with pyfiles)
-- **genetics_gym_cleaned** (`/Users/jgoodric/PycharmProjects/genetics_gym_cleaned`) — reference cleaned version of this pipeline
+- **genetics-gym-final** — this repo
+- **gnomad_methods** — shared gnomAD utilities (zipped with pyfiles)
+- **genetics_gym_cleaned** — reference cleaned version of this pipeline
 
 ## Project Structure
 
@@ -40,34 +40,31 @@ genetics-gym-final/
 
 ## Dataproc Submission
 
-**Cluster:** `jg3`
-
 **IMPORTANT:** Always use an **absolute path** for the script — the zip step `cd`s into `gnomad_methods`, so relative paths break.
 
 ```bash
-export PATH="/Users/jgoodric/google-cloud-sdk/bin:/usr/bin:/usr/local/bin:$PATH"
-source /Users/jgoodric/miniconda3/etc/profile.d/conda.sh && conda activate hail
+conda activate hail
 
 rm -f /tmp/pyfiles.zip
 # Run from genetics-gym-final root — zip genetics_gym/ package:
-cd /Users/jgoodric/PycharmProjects/genetics-gym-final
+cd /path/to/genetics-gym-final
 zip -r /tmp/pyfiles.zip genetics_gym/ -x '*.pyc' '*__pycache__*'
-cd /Users/jgoodric/PycharmProjects/gnomad_methods
+cd /path/to/gnomad_methods
 zip -r /tmp/pyfiles.zip gnomad/ -x '*.pyc' '*__pycache__*' '*.DS_Store'
 
 # Import example (use absolute path for script):
-hailctl dataproc submit jg3 \
-  /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/import_vsm.py \
+hailctl dataproc submit <cluster> \
+  /absolute/path/to/data_preprocessing/import_vsm.py \
   --pyfiles /tmp/pyfiles.zip -- --resources esm1b --overwrite
 
 # Validate example:
-hailctl dataproc submit jg3 \
-  /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/validate_vsm.py \
+hailctl dataproc submit <cluster> \
+  /absolute/path/to/data_preprocessing/validate_vsm.py \
   --pyfiles /tmp/pyfiles.zip -- --resources esm1b --query-reasons
 
 # Create linkers example:
-hailctl dataproc submit jg3 \
-  /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/create_linkers.py \
+hailctl dataproc submit <cluster> \
+  /absolute/path/to/data_preprocessing/create_linkers.py \
   --pyfiles /tmp/pyfiles.zip -- --build-gencode-tables --gencode-version v44 --overwrite
 ```
 
