@@ -16,7 +16,7 @@ from genetics_gym.resources.constants import (
     UNIPROT_ISOFORM_FIELD,
 )
 from genetics_gym.resources.paths import VSM_VALIDATION_PATH
-from genetics_gym.resources.resources import get_gencode_resource, get_uniprot_resource
+from genetics_gym.resources.resources import get_gencode_resource, get_uniprot_mapping
 
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",
@@ -34,9 +34,7 @@ logger.setLevel(logging.INFO)
 def _get_canonical_uniprot_ht(release, dbs=("sprot", "trembl")):
     """Load UniProt canonical isoforms for *release*, keyed by ``uniprot_id``."""
     _select = ["uniprot_id", "isoform_canonical", "sequence"]
-    hts = [
-        get_uniprot_resource("mapping", release, db).ht().select(*_select) for db in dbs
-    ]
+    hts = [get_uniprot_mapping(release, db).ht().select(*_select) for db in dbs]
     uniprot_ht = hts[0].union(*hts[1:]) if len(hts) > 1 else hts[0]
     return uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
 
@@ -44,9 +42,7 @@ def _get_canonical_uniprot_ht(release, dbs=("sprot", "trembl")):
 def _get_all_isoforms_uniprot_ht(release, dbs=("sprot", "trembl")):
     """Load all UniProt isoforms for *release*, keyed by ``sequence``."""
     _select = ["uniprot_id", "isoform_canonical", "sequence"]
-    hts = [
-        get_uniprot_resource("mapping", release, db).ht().select(*_select) for db in dbs
-    ]
+    hts = [get_uniprot_mapping(release, db).ht().select(*_select) for db in dbs]
     uniprot_ht = hts[0].union(*hts[1:]) if len(hts) > 1 else hts[0]
     return uniprot_ht.key_by("sequence")
 
@@ -239,7 +235,7 @@ def validate_esm1b_uniprot_mapping(ht: hl.Table) -> hl.Table:
     # Key the sprot HT to match ESM1B's original_uniprot_isoform_id format:
     #   canonical → bare accession, non-canonical → full isoform ID.
     # This is the same keying used in parse_esm1b.
-    uniprot_ht = get_uniprot_resource("mapping", "2021_04", "sprot").ht()
+    uniprot_ht = get_uniprot_mapping("2021_04", "sprot").ht()
     map_ht = uniprot_ht.key_by(
         esm1b_uniprot_id=hl.if_else(
             uniprot_ht.isoform_canonical,
@@ -280,12 +276,10 @@ def validate_misfit_uniprot_mapping(ht: hl.Table) -> hl.Table:
     # differences in protein_existence (int32 vs str) and features.start/end.
     _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical", "sequence"]
     uniprot_ht = (
-        get_uniprot_resource("mapping", "2021_04", "sprot")
+        get_uniprot_mapping("2021_04", "sprot")
         .ht()
         .select(*_select)
-        .union(
-            get_uniprot_resource("mapping", "2021_04", "trembl").ht().select(*_select)
-        )
+        .union(get_uniprot_mapping("2021_04", "trembl").ht().select(*_select))
     )
     canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
 
@@ -341,12 +335,10 @@ def validate_cpt_uniprot_mapping(ht: hl.Table) -> hl.Table:
     # (protein_existence int32 vs str, features.start/end int32 vs str).
     _select = ["entry_name", "uniprot_id", "isoform_canonical", "sequence"]
     uniprot_ht = (
-        get_uniprot_resource("mapping", "2022_02", "sprot")
+        get_uniprot_mapping("2022_02", "sprot")
         .ht()
         .select(*_select)
-        .union(
-            get_uniprot_resource("mapping", "2022_02", "trembl").ht().select(*_select)
-        )
+        .union(get_uniprot_mapping("2022_02", "trembl").ht().select(*_select))
     )
     canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("entry_name")
 

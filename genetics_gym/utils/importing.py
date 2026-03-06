@@ -38,7 +38,7 @@ from genetics_gym.resources.resources import (
     RASP,
     REVEL_PATH,
     get_gencode_resource,
-    get_uniprot_resource,
+    get_uniprot_mapping,
 )
 
 logging.basicConfig(
@@ -371,7 +371,7 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
     # Key the sprot HT to match ESM1B's raw 'uniprot' field format:
     #   - canonical isoforms: bare accession (e.g. "O75030")
     #   - non-canonical isoforms: full isoform ID (e.g. "O75030-2")
-    uniprot_ht = get_uniprot_resource("mapping", "2021_04", "sprot").ht()
+    uniprot_ht = get_uniprot_mapping("2021_04", "sprot").ht()
     map_ht = uniprot_ht.key_by(
         esm1b_uniprot_id=hl.if_else(
             uniprot_ht.isoform_canonical,
@@ -451,12 +451,10 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     # differences in protein_existence (int32 vs str) and features.start/end.
     _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical"]
     uniprot_ht = (
-        get_uniprot_resource("mapping", "2021_04", "sprot")
+        get_uniprot_mapping("2021_04", "sprot")
         .ht()
         .select(*_select)
-        .union(
-            get_uniprot_resource("mapping", "2021_04", "trembl").ht().select(*_select)
-        )
+        .union(get_uniprot_mapping("2021_04", "trembl").ht().select(*_select))
     )
     canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
     ht = ht.annotate(
@@ -484,12 +482,8 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     _uni_select = ["uniprot_id", "isoform_canonical", "sequence"]
     seq_len_tables = {}
     for release in ["2021_04", "2022_02"]:
-        sprot = (
-            get_uniprot_resource("mapping", release, "sprot").ht().select(*_uni_select)
-        )
-        trembl = (
-            get_uniprot_resource("mapping", release, "trembl").ht().select(*_uni_select)
-        )
+        sprot = get_uniprot_mapping(release, "sprot").ht().select(*_uni_select)
+        trembl = get_uniprot_mapping(release, "trembl").ht().select(*_uni_select)
         uni = sprot.union(trembl)
         uni = uni.filter(uni.isoform_canonical)
         seq_len_tables[release] = uni.group_by("uniprot_id").aggregate(

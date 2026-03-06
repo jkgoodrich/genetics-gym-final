@@ -6,13 +6,21 @@ import logging
 import hail as hl
 from gnomad.resources.grch38.reference_data import vep_context
 
-from genetics_gym.resources.constants import TEST_GENE_INTERVALS, VEP_VERSION
-from genetics_gym.resources.resources import (
+from genetics_gym.resources.constants import (
     GENCODE_VERSIONS,
-    MISSENSE_TRANSCRIPT_LINKER,
+    TEST_GENE_INTERVALS,
     UNIPROT_RELEASES,
+    VEP_VERSION,
+)
+from genetics_gym.resources.resources import (
+    MISSENSE_TRANSCRIPT_LINKER,
     get_gencode_resource,
-    get_uniprot_resource,
+    get_uniprot_composite_mapping,
+    get_uniprot_dat_path,
+    get_uniprot_input_path,
+    get_uniprot_isoform_fasta_path,
+    get_uniprot_mapping,
+    get_uniprot_xml_tag_prefix,
 )
 from genetics_gym.utils.linkers import (
     GENCODE_TRANSLATIONS_COLNAMES,
@@ -62,8 +70,8 @@ def main(args):
     if args.extract_human_dat:
         release = args.uniprot_release
         extract_human_dat(
-            get_uniprot_resource("dat", release, "trembl"),
-            get_uniprot_resource("input", release, "trembl"),
+            get_uniprot_dat_path(release),
+            get_uniprot_input_path(release, "trembl"),
             local_input_path=args.uniprot_local_input_path,
         )
         logger.info(f"Finished extracting human DAT for release {release}")
@@ -71,8 +79,8 @@ def main(args):
     if args.build_uniprot_isoform_map:
         release = args.uniprot_release
         for db in ["sprot", "trembl"]:
-            input_path = get_uniprot_resource("input", release, db)
-            tag_prefix = get_uniprot_resource("xml_tag_prefix", release)
+            input_path = get_uniprot_input_path(release, db)
+            tag_prefix = get_uniprot_xml_tag_prefix(release)
             logger.info(
                 f"Creating UniProt isoform mapping for release {release}, db {db}..."
             )
@@ -80,15 +88,13 @@ def main(args):
                 input_path,
                 tag_prefix=tag_prefix,
                 isoform_fasta_path=(
-                    get_uniprot_resource("isoform_fasta", release)
-                    if db == "sprot"
-                    else None
+                    get_uniprot_isoform_fasta_path(release) if db == "sprot" else None
                 ),
                 test_size=args.uniprot_test_size,
                 parse_features=args.uniprot_parse_features,
             )
             ht.write(
-                get_uniprot_resource("mapping", release, db).path,
+                get_uniprot_mapping(release, db).path,
                 overwrite=overwrite,
             )
             logger.info(f"Finished mapping for release {release}, db {db}")
@@ -99,15 +105,15 @@ def main(args):
         release1 = args.uniprot_release
         release2 = args.uniprot_release2
         logger.info(f"Joining UniProt mappings: {release1} vs {release2}...")
-        ht1 = get_uniprot_resource("mapping", release1, "sprot").ht()
-        ht1 = ht1.union(get_uniprot_resource("mapping", release1, "trembl").ht())
-        ht2 = get_uniprot_resource("mapping", release2, "sprot").ht()
-        ht2 = ht2.union(get_uniprot_resource("mapping", release2, "trembl").ht())
+        ht1 = get_uniprot_mapping(release1, "sprot").ht()
+        ht1 = ht1.union(get_uniprot_mapping(release1, "trembl").ht())
+        ht2 = get_uniprot_mapping(release2, "sprot").ht()
+        ht2 = ht2.union(get_uniprot_mapping(release2, "trembl").ht())
         ht = join_uniprot_isoform_mappings(
             ht1, ht2, release1=release1, release2=release2
         )
         ht.write(
-            get_uniprot_resource("mapping", f"{release1}/{release2}").path,
+            get_uniprot_composite_mapping(release1, release2).path,
             overwrite=overwrite,
         )
         logger.info(f"Finished joining {release1} vs {release2}")
@@ -180,7 +186,7 @@ def main(args):
         for release in UNIPROT_RELEASES:
             for db in ["sprot", "trembl"]:
                 logger.info(f"Loading UniProt HT: {release}/{db}")
-                ht = get_uniprot_resource("mapping", release, db).ht()
+                ht = get_uniprot_mapping(release, db).ht()
                 ht = ht.select(
                     "sequence",
                     "uniprot_id",

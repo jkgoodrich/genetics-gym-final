@@ -3,6 +3,23 @@
 VEP_VERSION = "105"
 """The VEP version used for the annotated context table."""
 
+########################################################################################
+# UniProt and GENCODE version constants
+########################################################################################
+
+UNIPROT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02", "2025_10"]
+"""Available UniProt release versions."""
+
+UNIPROT_DAT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02"]
+"""Releases that have raw TrEMBL DAT files (may be deleted after extraction)."""
+
+GENCODE_VERSIONS = ["v38", "v39", "v44"]
+"""Available GENCODE versions."""
+
+########################################################################################
+# Test gene intervals
+########################################################################################
+
 TEST_GENE_INTERVALS = {
     "PCSK9": "chr1:55039447-55064852",
     "BRCA1": "chr17:43044295-43170245",
