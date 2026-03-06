@@ -112,7 +112,7 @@ Functions with unique logic (not delegated to helpers): `validate_esm1b` (custom
 
 ## GCS Path Centralization
 
-All GCS output paths live in `genetics_gym/resources/paths.py` (`IMPORTED_VSM_PATH`, `VSM_VALIDATION_PATH`, `WRITE_VSM_TABLES_PATH`, `FORMATTED_VSM_HT_PATHS`). No hardcoded `gs://` paths outside `genetics_gym/resources/` and `genetics_gym/utils/uniprot.py` (which defines its own input path constants).
+All GCS output paths live in `genetics_gym/resources/paths.py` (`IMPORTED_VSM_PATH`, `VSM_VALIDATION_PATH`). No hardcoded `gs://` paths outside `genetics_gym/resources/` and `genetics_gym/utils/uniprot.py` (which defines its own input path constants).
 
 ## import_score() Pipeline
 

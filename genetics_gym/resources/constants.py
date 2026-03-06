@@ -195,6 +195,7 @@ SCORE_KEY_GROUPS = {
     "sift": "variant_transcript",
     "phylop": "locus",
 }
+"""The key group for each score resource."""
 
 HIGHER_IS_LESS_DELETERIOUS = {
     "esm1b": {ESM1B_SCORE_FIELD: True},
