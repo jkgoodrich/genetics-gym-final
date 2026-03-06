@@ -23,7 +23,10 @@ def main(args):
 
     if args.build_gencode_tables:
         from utils.linkers import (
+            COLNAMES_TRANSLATIONS,
             GENCODE_VERSIONS,
+            build_gencode_cds_overlap_ht,
+            convert_fasta_to_table,
             convert_gencode_transcripts_fasta_to_table,
             explode_gencode_positions,
             make_gencode_cds_table,
@@ -38,31 +41,68 @@ def main(args):
         v = GENCODE_VERSIONS[version]
         logger.info(f"Building GENCODE {version} tables...")
 
-        # Build CDS table from GTF.
-        cds_ht = make_gencode_cds_table(
-            v["gtf_path"], v["cds_path"], overwrite=overwrite
-        )
-        logger.info(f"CDS table: {cds_ht.count()} rows")
+        # Build transcript-level tables (requires FASTA + GTF inputs).
+        if "transcripts_fasta" in v:
+            gtf_ht = hl.experimental.import_gtf(
+                v["gtf"],
+                reference_genome="GRCh38",
+                skip_invalid_contigs=True,
+                force=True,
+            )
 
-        # Build transcripts table from FASTA.
-        transcripts_ht = convert_gencode_transcripts_fasta_to_table(
-            v["transcripts_fasta_path"], v["transcripts_path"], overwrite=overwrite
-        )
-        logger.info(f"Transcripts table: {transcripts_ht.count()} rows")
+            transcripts_ht = convert_gencode_transcripts_fasta_to_table(
+                v["transcripts_fasta"]
+            )
+            transcripts_ht = transcripts_ht.checkpoint(
+                v["transcripts"].path, overwrite=overwrite
+            )
+            logger.info(f"Transcripts table: {transcripts_ht.count()} rows")
 
-        # Build translations table from FASTA.
-        translations_ht = convert_gencode_transcripts_fasta_to_table(
-            v["translations_fasta_path"], v["translations_path"], overwrite=overwrite
-        )
-        logger.info(f"Translations table: {translations_ht.count()} rows")
+            translations_ht = convert_fasta_to_table(
+                v["translations_fasta"], COLNAMES_TRANSLATIONS
+            )
+            translations_ht = translations_ht.checkpoint(
+                v["translations"].path, overwrite=overwrite
+            )
+            logger.info(f"Translations table: {translations_ht.count()} rows")
 
-        # Build exploded positions table.
-        explode_gencode_positions(
-            v["cds_path"],
-            v["translations_path"],
-            v["positions_path"],
-            overwrite=overwrite,
+            cds_ht = make_gencode_cds_table(transcripts_ht, translations_ht, gtf_ht)
+            cds_ht = cds_ht.checkpoint(v["cds"].path, overwrite=overwrite)
+            logger.info(f"CDS table: {cds_ht.count()} rows")
+
+            if "positions" in v:
+                positions_ht = explode_gencode_positions(cds_ht)
+                positions_ht = positions_ht.checkpoint(
+                    v["positions"].path, overwrite=overwrite
+                )
+                logger.info(f"Positions table: {positions_ht.count()} rows")
+
+        # Build locus-level CDS overlap table (requires only GTF).
+        if "cds_overlap" in v:
+            logger.info(f"Building GENCODE {version} CDS overlap table...")
+            build_gencode_cds_overlap_ht(
+                v["gtf"], v["cds_overlap"].path, overwrite=overwrite
+            )
+
+    if args.extract_human_dat:
+        from utils.uniprot import (
+            UNIPROT_DAT_PATH,
+            UNIPROT_INPUT_PATH,
+            extract_human_dat,
         )
+
+        release = args.release
+        if release not in UNIPROT_DAT_PATH:
+            raise ValueError(
+                f"Release {release} not found in UNIPROT_DAT_PATH. "
+                f"Available: {list(UNIPROT_DAT_PATH.keys())}"
+            )
+        extract_human_dat(
+            UNIPROT_DAT_PATH[release]["trembl"],
+            UNIPROT_INPUT_PATH[release]["trembl"],
+            local_input_path=args.local_input_path,
+        )
+        logger.info(f"Finished extracting human DAT for release {release}")
 
     if args.build_uniprot_map:
         from utils.linkers import GENCODE_VERSIONS, make_gencode_uniprot_map
@@ -74,12 +114,15 @@ def main(args):
                 f"Available: {list(GENCODE_VERSIONS.keys())}"
             )
         v = GENCODE_VERSIONS[version]
+        if "cds" not in v or "uniprot_map" not in v:
+            raise ValueError(
+                f"GENCODE version {version} does not have CDS and UniProt map "
+                f"resources needed for --build-uniprot-map."
+            )
         logger.info(f"Building GENCODE {version} UniProt map...")
-        make_gencode_uniprot_map(
-            v["translations_path"],
-            v["uniprot_map_path"],
-            overwrite=overwrite,
-        )
+        cds_ht = hl.read_table(v["cds"].path)
+        uniprot_map_ht = make_gencode_uniprot_map(cds_ht)
+        uniprot_map_ht.write(v["uniprot_map"].path, overwrite=overwrite)
 
     if args.build_uniprot_isoform_map:
         from utils.uniprot import (
@@ -135,37 +178,6 @@ def main(args):
         )
         logger.info(f"Finished joining {release1} vs {release2}")
 
-    if args.extract_human_dat:
-        from utils.uniprot import (
-            UNIPROT_DAT_PATH,
-            UNIPROT_INPUT_PATH,
-            extract_human_dat,
-        )
-
-        release = args.release
-        if release not in UNIPROT_DAT_PATH:
-            raise ValueError(
-                f"Release {release} not found in UNIPROT_DAT_PATH. "
-                f"Available: {list(UNIPROT_DAT_PATH.keys())}"
-            )
-        extract_human_dat(
-            UNIPROT_DAT_PATH[release]["trembl"],
-            UNIPROT_INPUT_PATH[release]["trembl"],
-            local_input_path=args.local_input_path,
-        )
-        logger.info(f"Finished extracting human DAT for release {release}")
-
-    if args.build_gencode_v44_cds:
-        from resources.resources import GENCODE_V44_CDS_OVERLAP, GENCODE_V44_GTF_PATH
-        from utils.linkers import build_gencode_cds_overlap_ht
-
-        logger.info("Building GENCODE v44 CDS overlap table...")
-        build_gencode_cds_overlap_ht(
-            GENCODE_V44_GTF_PATH,
-            GENCODE_V44_CDS_OVERLAP.path,
-            overwrite=overwrite,
-        )
-
 
 def get_parser():
     """Build the argument parser for create_linkers."""
@@ -187,7 +199,11 @@ def get_parser():
     # GENCODE tables
     parser.add_argument(
         "--build-gencode-tables",
-        help="Build GENCODE CDS, transcripts, translations, and positions tables.",
+        help=(
+            "Build GENCODE tables for the specified version. Builds transcript-level\n"
+            "tables (CDS, transcripts, translations, positions) if FASTA inputs are\n"
+            "available, and a locus-level CDS overlap table if configured."
+        ),
         action="store_true",
     )
     parser.add_argument(
@@ -198,16 +214,6 @@ def get_parser():
     parser.add_argument(
         "--build-uniprot-map",
         help="Build GENCODE-UniProt map from translations table.",
-        action="store_true",
-    )
-
-    # GENCODE v44 CDS overlap
-    parser.add_argument(
-        "--build-gencode-v44-cds",
-        help=(
-            "Build the GENCODE v44 CDS overlap table from the GTF. "
-            "This pre-builds a locus-level annotation table used by CADD import."
-        ),
         action="store_true",
     )
 

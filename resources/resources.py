@@ -86,6 +86,9 @@ GENCODE_POSITIONS = TableResource(
 GENCODE_UNIPROT_MAP = TableResource(
     "gs://gnomad-julia/genetics_gym/linkers/gencode_v39_uniprot_map.ht"
 )
+GENCODE_V39_CDS_OVERLAP = TableResource(
+    "gs://gnomad-julia/genetics_gym/linkers/gencode_v39_cds_overlap.ht"
+)
 
 # GENCODE v38 resources (Ensembl v104, used by MisFit).
 GENCODE_V38_TRANSCRIPTS_FASTA_PATH = (

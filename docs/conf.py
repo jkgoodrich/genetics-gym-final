@@ -25,7 +25,7 @@ extensions = [
     "myst_parser",
 ]
 
-exclude_patterns = ["README.md"]
+exclude_patterns = []
 
 master_doc = "index"
 

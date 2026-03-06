@@ -25,12 +25,16 @@ from resources.resources import (
     GENCODE_TRANSCRIPTS_FASTA_PATH,
     GENCODE_TRANSLATIONS,
     GENCODE_TRANSLATIONS_FASTA_PATH,
+    GENCODE_UNIPROT_MAP,
     GENCODE_V38_CDS,
     GENCODE_V38_GTF_PATH,
     GENCODE_V38_TRANSCRIPTS,
     GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
     GENCODE_V38_TRANSLATIONS,
     GENCODE_V38_TRANSLATIONS_FASTA_PATH,
+    GENCODE_V39_CDS_OVERLAP,
+    GENCODE_V44_CDS_OVERLAP,
+    GENCODE_V44_GTF_PATH,
     UNIPROT_MAPPING_RESOURCES,
 )
 
@@ -52,6 +56,8 @@ GENCODE_VERSIONS = {
         "translations": GENCODE_TRANSLATIONS,
         "cds": GENCODE_CDS,
         "positions": GENCODE_POSITIONS,
+        "uniprot_map": GENCODE_UNIPROT_MAP,
+        "cds_overlap": GENCODE_V39_CDS_OVERLAP,
     },
     "v38": {
         "transcripts_fasta": GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
@@ -60,6 +66,10 @@ GENCODE_VERSIONS = {
         "transcripts": GENCODE_V38_TRANSCRIPTS,
         "translations": GENCODE_V38_TRANSLATIONS,
         "cds": GENCODE_V38_CDS,
+    },
+    "v44": {
+        "gtf": GENCODE_V44_GTF_PATH,
+        "cds_overlap": GENCODE_V44_CDS_OVERLAP,
     },
 }
 

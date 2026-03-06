@@ -66,7 +66,7 @@ hailctl dataproc submit jg3 \
 # Create linkers example:
 hailctl dataproc submit jg3 \
   /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/create_linkers.py \
-  --pyfiles /tmp/pyfiles.zip -- --build-gencode-v44-cds --overwrite
+  --pyfiles /tmp/pyfiles.zip -- --build-gencode-tables --gencode-version v44 --overwrite
 ```
 
 ## CLI Entry Points
@@ -90,10 +90,9 @@ Each CLI script exposes a `get_parser()` function for its argparse parser. `sphi
 
 ### data_preprocessing/create_linkers.py
 ```
---build-gencode-tables             # Build GENCODE CDS/transcripts/translations/positions
---gencode-version v39              # GENCODE version (default: v39)
+--build-gencode-tables             # Build GENCODE tables (transcript-level + CDS overlap)
+--gencode-version v39              # GENCODE version (default: v39; also v38, v44)
 --build-uniprot-map                # Build GENCODE-UniProt map
---build-gencode-v44-cds            # Build GENCODE v44 CDS overlap table (for CADD)
 --build-uniprot-isoform-map        # Build UniProt isoform mapping from XML/DAT
 --release 2021_04                  # UniProt release
 --join-uniprot-mappings            # Join two UniProt releases

@@ -2,6 +2,15 @@
 
 Pipeline for importing, formatting, and analyzing missense variant scores (VSMs) across ~15 predictors. Outputs Hail Tables and TSVs for downstream analysis. Uses GRCh38.
 
+## Pipeline
+
+The pipeline has four stages, each driven by a CLI script in `data_preprocessing/`:
+
+1. **Import** (`import_vsm.py`) -- Reads raw score files (TSVs, Hail Tables) from GCS, parses them into a standardized schema with `locus`/`alleles` or protein-level keys, and writes checkpoint Hail Tables.
+2. **Validate** (`validate_vsm.py`) -- Checks imported scores against UniProt reference data: verifies accession mapping, sequence coverage, and amino acid sequence agreement. Optionally queries the UniProt API to explain mismatches.
+3. **Link** (`create_linkers.py`) -- Builds reference tables that map between coordinate systems: GENCODE transcript/CDS/position tables and GENCODE-to-UniProt mapping tables. These linkers enable joining genomic-coordinate scores with protein-coordinate scores.
+4. **Map** (`map_vsm.py`) -- Joins imported VSM tables with linker tables to produce unified output (in progress).
+
 ## Project Structure
 
 ```

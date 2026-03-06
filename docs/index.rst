@@ -10,4 +10,7 @@ Contents
 .. toctree::
    :maxdepth: 3
 
+   Overview <README>
+   Score Methods <score_methods>
+   Contributing <CONTRIBUTING>
    API Reference <api_reference/index>
