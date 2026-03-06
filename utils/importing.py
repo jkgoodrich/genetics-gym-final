@@ -1,4 +1,5 @@
 """Import and parse functions for missense variant scores."""
+
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
@@ -23,7 +24,6 @@ from resources.resources import (
     AM_AA_SUBSTITUTIONS_PATH,
     AM_ISOFORMS_PATH,
     CADD_PATH,
-    VEP_ANNOTATED_CONTEXT,
     CPT_PATH,
     ESM1B_PATH,
     GENCODE_V44_CDS_OVERLAP,
@@ -37,6 +37,7 @@ from resources.resources import (
     RASP,
     REVEL_PATH,
     UNIPROT_MAPPING_RESOURCES,
+    VEP_ANNOTATED_CONTEXT,
 )
 
 logging.basicConfig(
@@ -452,8 +453,11 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     # Select only needed fields before union — sprot and trembl have schema
     # differences in protein_existence (int32 vs str) and features.start/end.
     _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical"]
-    uniprot_ht = UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"].ht().select(*_select).union(
-        UNIPROT_MAPPING_RESOURCES["2021_04"]["trembl"].ht().select(*_select)
+    uniprot_ht = (
+        UNIPROT_MAPPING_RESOURCES["2021_04"]["sprot"]
+        .ht()
+        .select(*_select)
+        .union(UNIPROT_MAPPING_RESOURCES["2021_04"]["trembl"].ht().select(*_select))
     )
     canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
     ht = ht.annotate(

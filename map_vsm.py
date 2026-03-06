@@ -1,4 +1,5 @@
 """Map (join) imported VSM tables with linker tables."""
+
 import argparse
 import logging
 

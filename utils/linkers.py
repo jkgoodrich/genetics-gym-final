@@ -10,6 +10,7 @@
 5. make_gencode_uniprot_map: Annotate GENCODE CDS table with UniProt matches.
 6. build_gencode_cds_overlap_ht: Build locus-level CDS overlap table from GTF.
 """
+
 import logging
 from typing import List
 
@@ -20,16 +21,16 @@ from resources.resources import (
     GENCODE_CDS,
     GENCODE_GTF_PATH,
     GENCODE_POSITIONS,
-    GENCODE_TRANSCRIPTS_FASTA_PATH,
     GENCODE_TRANSCRIPTS,
-    GENCODE_TRANSLATIONS_FASTA_PATH,
+    GENCODE_TRANSCRIPTS_FASTA_PATH,
     GENCODE_TRANSLATIONS,
+    GENCODE_TRANSLATIONS_FASTA_PATH,
     GENCODE_V38_CDS,
     GENCODE_V38_GTF_PATH,
-    GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
     GENCODE_V38_TRANSCRIPTS,
-    GENCODE_V38_TRANSLATIONS_FASTA_PATH,
+    GENCODE_V38_TRANSCRIPTS_FASTA_PATH,
     GENCODE_V38_TRANSLATIONS,
+    GENCODE_V38_TRANSLATIONS_FASTA_PATH,
     UNIPROT_MAPPING_RESOURCES,
 )
 
@@ -195,8 +196,9 @@ def make_gencode_cds_table(
     gencode_gtf_ht: hl.Table,
 ) -> hl.Table:
     """
-    Build a per-transcript CDS table by joining transcripts, translations,
-    and GTF CDS intervals.
+    Build a per-transcript CDS table.
+
+    Joins transcripts, translations, and GTF CDS intervals.
 
     This is the first half of what ``get_gencode_positions`` does in proemis3d:
     it produces a table keyed by transcript with CDS positions, sequences,
@@ -225,9 +227,7 @@ def make_gencode_cds_table(
     )
 
     # Get list of intervals for each transcript, and keep strand information.
-    gencode_gtf_ht = gencode_gtf_ht.annotate(
-        chrom=gencode_gtf_ht.interval.start.contig
-    )
+    gencode_gtf_ht = gencode_gtf_ht.annotate(chrom=gencode_gtf_ht.interval.start.contig)
     gencode_gtf_ht = gencode_gtf_ht.group_by(
         "transcript_id", "strand", "chrom"
     ).aggregate(intervals=hl.agg.collect(gencode_gtf_ht.interval))
@@ -417,9 +417,7 @@ def build_gencode_cds_overlap_ht(
     )
 
     # Group by (transcript, gene, chrom) and collect CDS intervals.
-    transcript_ht = gtf_ht.group_by(
-        "transcript_id", "gene_id", "chrom"
-    ).aggregate(
+    transcript_ht = gtf_ht.group_by("transcript_id", "gene_id", "chrom").aggregate(
         intervals=hl.agg.collect(gtf_ht.interval),
         gene_name=hl.agg.take(gtf_ht.gene_name, 1)[0],
     )
@@ -431,9 +429,7 @@ def build_gencode_cds_overlap_ht(
     )
     transcript_ht = transcript_ht.transmute(
         loci=positions.map(
-            lambda p: hl.locus(
-                transcript_ht.chrom, p, reference_genome="GRCh38"
-            )
+            lambda p: hl.locus(transcript_ht.chrom, p, reference_genome="GRCh38")
         )
     )
     transcript_ht = transcript_ht.explode("loci")

@@ -21,7 +21,7 @@ genetics-gym-final/
 ├── utils/                        # Shared utility modules
 │   ├── __init__.py
 │   ├── importing.py              # import_score(), 16 parse_*() functions, get_scores_config()
-│   ├── validation.py             # validate_*(), log_*() functions, validator registries
+│   ├── validation.py             # validate_*(), log_*(), shared helpers, validator registries
 │   ├── linkers.py                # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
 │   └── uniprot.py                # UniProt XML/DAT parsing, API queries, isoform mapping
 ├── import_vsm.py                 # CLI: import raw scores → checkpoint HTs
@@ -99,6 +99,20 @@ hailctl dataproc submit jg3 \
 --overwrite
 ```
 
+## utils/validation.py Organization
+
+Four sections, each with a comment header:
+1. **Shared helpers** — `_get_canonical_uniprot_ht`, `_get_all_isoforms_uniprot_ht`, `_validate_bare_uniprot_mapping`, `_reconstruct_and_match_sequences`, `_validate_coverage`, `_log_coverage_summary`, `_log_sequence_match_summary`
+2. **Validation functions** — all `validate_*()` functions
+3. **Log functions** — all `log_*()` functions
+4. **Validator registries** — `VALIDATORS`, `COVERAGE_VALIDATORS`, `SEQUENCE_VALIDATORS`
+
+Functions with unique logic (not delegated to helpers): `validate_esm1b` (custom sprot keying by isoform ID), `validate_misfit` (GENCODE v38 cross-check), `validate_cpt` (entry_name lookup), `validate_popeve`/`log_popeve` (simpler schema).
+
+## GCS Path Centralization
+
+All GCS output paths live in `resources/paths.py` (`IMPORTED_VSM_PATH`, `VSM_VALIDATION_PATH`, `WRITE_VSM_TABLES_PATH`, `FORMATTED_VSM_HT_PATHS`). No hardcoded `gs://` paths outside `resources/` and `utils/uniprot.py` (which defines its own input path constants).
+
 ## import_score() Pipeline
 
 The `import_score()` function in `utils/importing.py` runs these steps in order:
@@ -173,6 +187,16 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 - **`ht.get()` doesn't exist on Hail Tables** — use `field in ht.row` to check field existence
 - **Absolute script path** required for `hailctl dataproc submit` due to zip step changing cwd
 - **sprot/trembl schema mismatch** for 2021_04: `protein_existence` (int32 vs str) and `features.start/end` (int32 vs str). Always `.select()` only needed fields before `.union()`
+
+## Code Style & Pre-commit
+
+`.pre-commit-config.yaml` enforces formatting on all non-legacy code (top-level `exclude: "^data_preprocessing/"`):
+- **black** (24.3.0, `--preview`)
+- **isort** (5.12.0, `--profile black`)
+- **pydocstyle** (`--convention=pep257`) — all public modules, packages, functions, and classes need docstrings
+- **end-of-file-fixer**, **trailing-whitespace**, **check-yaml**
+
+Run `pre-commit run --all-files` to check. Hooks run automatically on `git commit`.
 
 ## Dependencies
 

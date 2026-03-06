@@ -1,14 +1,16 @@
 """Validate imported missense variant scores (VSMs)."""
+
 import argparse
 import logging
 
 import hail as hl
 
+from resources.paths import IMPORTED_VSM_PATH, VSM_VALIDATION_PATH
 from utils.importing import get_scores_config
 from utils.validation import (
-    VALIDATORS,
     COVERAGE_VALIDATORS,
     SEQUENCE_VALIDATORS,
+    VALIDATORS,
     log_uniprot_validation_summary,
 )
 
@@ -34,28 +36,24 @@ def main(args):
         resources = list(scores_config.keys())
 
     for r in resources or []:
-        ht = hl.read_table(
-            f"gs://gnomad-julia/genetics_gym/imported_vsm/{r}.ht"
-        )
+        ht = hl.read_table(f"{IMPORTED_VSM_PATH}/{r}.ht")
 
         if r in VALIDATORS:
             validate_func, label = VALIDATORS[r]
             logger.info(f"Validating {label} UniProt mapping...")
             ht = validate_func(ht)
             ht = ht.checkpoint(
-                f"gs://gnomad-julia/genetics_gym/vsm_validation/{r}_uniprot_mapping.ht",
+                f"{VSM_VALIDATION_PATH}/{r}_uniprot_mapping.ht",
                 overwrite=overwrite,
             )
-            log_uniprot_validation_summary(
-                ht, label, query_reasons=args.query_reasons
-            )
+            log_uniprot_validation_summary(ht, label, query_reasons=args.query_reasons)
 
         if r in COVERAGE_VALIDATORS:
             validate_func, log_func, label = COVERAGE_VALIDATORS[r]
             logger.info(f"Validating {label} coverage...")
             ht = validate_func(ht)
             ht = ht.checkpoint(
-                f"gs://gnomad-julia/genetics_gym/vsm_validation/{r}_coverage.ht",
+                f"{VSM_VALIDATION_PATH}/{r}_coverage.ht",
                 overwrite=overwrite,
             )
             log_func(ht, label)
@@ -65,7 +63,7 @@ def main(args):
             logger.info(f"Validating {label} sequence → UniProt mapping...")
             ht = validate_func(ht)
             ht = ht.checkpoint(
-                f"gs://gnomad-julia/genetics_gym/vsm_validation/{r}_sequence.ht",
+                f"{VSM_VALIDATION_PATH}/{r}_sequence.ht",
                 overwrite=overwrite,
             )
             log_func(ht, label)

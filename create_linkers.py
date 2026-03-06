@@ -1,4 +1,5 @@
 """Create linker tables (GENCODE, UniProt) for Genetics Gym."""
+
 import argparse
 import logging
 
@@ -23,9 +24,9 @@ def main(args):
     if args.build_gencode_tables:
         from utils.linkers import (
             GENCODE_VERSIONS,
-            make_gencode_cds_table,
             convert_gencode_transcripts_fasta_to_table,
             explode_gencode_positions,
+            make_gencode_cds_table,
         )
 
         version = args.gencode_version
@@ -38,7 +39,9 @@ def main(args):
         logger.info(f"Building GENCODE {version} tables...")
 
         # Build CDS table from GTF.
-        cds_ht = make_gencode_cds_table(v["gtf_path"], v["cds_path"], overwrite=overwrite)
+        cds_ht = make_gencode_cds_table(
+            v["gtf_path"], v["cds_path"], overwrite=overwrite
+        )
         logger.info(f"CDS table: {cds_ht.count()} rows")
 
         # Build transcripts table from FASTA.
@@ -62,7 +65,7 @@ def main(args):
         )
 
     if args.build_uniprot_map:
-        from utils.linkers import make_gencode_uniprot_map, GENCODE_VERSIONS
+        from utils.linkers import GENCODE_VERSIONS, make_gencode_uniprot_map
 
         version = args.gencode_version
         if version not in GENCODE_VERSIONS:
@@ -95,9 +98,7 @@ def main(args):
             )
         for db in ["sprot", "trembl"]:
             if db not in UNIPROT_INPUT_PATH[release]:
-                raise ValueError(
-                    f"Database {db} not found for release {release}"
-                )
+                raise ValueError(f"Database {db} not found for release {release}")
             logger.info(
                 f"Creating UniProt isoform mapping for release {release}, db {db}..."
             )
@@ -114,10 +115,7 @@ def main(args):
             logger.info(f"Finished mapping for release {release}, db {db}")
 
     if args.join_uniprot_mappings:
-        from utils.uniprot import (
-            UNIPROT_MAPPING_PATH,
-            join_uniprot_isoform_mappings,
-        )
+        from utils.uniprot import UNIPROT_MAPPING_PATH, join_uniprot_isoform_mappings
 
         if not args.release2:
             raise ValueError("Must specify --release2 when joining mappings")
@@ -158,8 +156,8 @@ def main(args):
         logger.info(f"Finished extracting human DAT for release {release}")
 
     if args.build_gencode_v44_cds:
+        from resources.resources import GENCODE_V44_CDS_OVERLAP, GENCODE_V44_GTF_PATH
         from utils.linkers import build_gencode_cds_overlap_ht
-        from resources.resources import GENCODE_V44_GTF_PATH, GENCODE_V44_CDS_OVERLAP
 
         logger.info("Building GENCODE v44 CDS overlap table...")
         build_gencode_cds_overlap_ht(

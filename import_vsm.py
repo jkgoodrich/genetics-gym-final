@@ -1,11 +1,13 @@
 """Import missense variant scores (VSMs) into Hail Tables."""
+
 import argparse
 import logging
 
 import hail as hl
 
-from resources.constants import KEY_GROUPS, SCORE_KEY_GROUPS, SCORE_FIELDS
-from utils.importing import import_score, get_scores_config
+from resources.constants import KEY_GROUPS, SCORE_FIELDS, SCORE_KEY_GROUPS
+from resources.paths import IMPORTED_VSM_PATH
+from utils.importing import get_scores_config, import_score
 
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",
@@ -48,7 +50,7 @@ def main(args):
             repartition_partitions=resource_info.get("repartition_partitions"),
         )
         ht = ht.checkpoint(
-            f"gs://gnomad-julia/genetics_gym/imported_vsm/{r}.ht",
+            f"{IMPORTED_VSM_PATH}/{r}.ht",
             overwrite=overwrite,
         )
         logger.info(f"Finished importing {r}.\n")

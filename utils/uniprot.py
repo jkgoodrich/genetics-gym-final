@@ -1,10 +1,11 @@
 """UniProt isoform mapping and API query utilities."""
+
 import gzip
 import logging
 import os
 import tempfile
-from typing import Any, Dict, List, Optional, Tuple
 import xml.etree.ElementTree as ET
+from typing import Any, Dict, List, Optional, Tuple
 
 import hail as hl
 import requests
@@ -116,10 +117,13 @@ UNIPROT_XML_TAG_PREFIX = {
 def _install_pigz():
     """Try to install pigz via apt-get."""
     import subprocess
+
     try:
         result = subprocess.run(
             ["sudo", "apt-get", "install", "-y", "pigz"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
         if result.returncode == 0:
             logger.info("Installed pigz successfully")
@@ -133,6 +137,7 @@ def _install_pigz():
 def _find_decompressor():
     """Return best available decompressor: pigz > gzip."""
     import subprocess
+
     for cmd in ["pigz", "gzip"]:
         try:
             subprocess.run([cmd, "--version"], capture_output=True, check=True)
@@ -173,7 +178,8 @@ def extract_human_dat(
         logger.info(f"Running: gsutil cp {gcs_input_path} {local_file_path}")
         result = subprocess.run(
             ["gsutil", "cp", gcs_input_path, local_file_path],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         if result.returncode != 0:
             raise RuntimeError(
@@ -267,7 +273,8 @@ def extract_human_dat(
     logger.info(f"Running: gsutil cp {local_output_path} {gcs_output_path}")
     result = subprocess.run(
         ["gsutil", "cp", local_output_path, gcs_output_path],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     if result.returncode != 0:
         raise RuntimeError(
@@ -288,8 +295,9 @@ def extract_human_dat(
 ########################################################################################
 def _parse_isoform_fasta(fasta_path: str) -> Dict[str, str]:
     """
-    Parse UniProt isoform FASTA file and return a dictionary mapping
-    isoform IDs (e.g., 'P31946-2') to their sequences.
+    Parse UniProt isoform FASTA file into an isoform-ID-to-sequence dict.
+
+    Returns a dictionary mapping isoform IDs (e.g., 'P31946-2') to their sequences.
 
     FASTA header format: >sp|P31946-2|1433B_HUMAN ...
 
@@ -308,11 +316,13 @@ def _parse_isoform_fasta(fasta_path: str) -> Dict[str, str]:
     # FASTA file is always gzipped - read and auto-decompress.
     with hl.utils.hadoop_open(fasta_path, mode="rb") as gcs_file:
         for line in gcs_file:
-            line = line.decode('utf-8').strip()
+            line = line.decode("utf-8").strip()
             if line.startswith(">"):
                 # Save previous sequence if exists and is human.
                 if current_isoform_id and current_sequence_lines and current_is_human:
-                    isoform_sequences[current_isoform_id] = "".join(current_sequence_lines)
+                    isoform_sequences[current_isoform_id] = "".join(
+                        current_sequence_lines
+                    )
 
                 # Parse new header: >sp|P31946-2|1433B_HUMAN ...
                 # Remove '>' and split by '|'.
@@ -334,7 +344,8 @@ def _parse_isoform_fasta(fasta_path: str) -> Dict[str, str]:
             isoform_sequences[current_isoform_id] = "".join(current_sequence_lines)
 
     logger.info(
-        f"Finished parsing FASTA file. Parsed {len(isoform_sequences)} isoform sequences."    )
+        f"Finished parsing FASTA file. Parsed {len(isoform_sequences)} isoform sequences."
+    )
     return isoform_sequences
 
 
@@ -392,7 +403,7 @@ def _parse_ft_lines(
 
     for line in entry_lines:
         if isinstance(line, bytes):
-            line = line.decode('utf-8').rstrip()
+            line = line.decode("utf-8").rstrip()
         else:
             line = line.rstrip()
 
@@ -405,7 +416,7 @@ def _parse_ft_lines(
         if not content:
             continue
 
-        if content[0] != ' ':
+        if content[0] != " ":
             # New feature line: "TYPE         location".
             _save_feature()
 
@@ -419,14 +430,14 @@ def _parse_ft_lines(
             if location_str:
                 loc = location_str
                 # Remove isoform prefix if present (e.g., "P31946-2:1..26").
-                if ':' in loc:
-                    _, loc = loc.split(':', 1)
+                if ":" in loc:
+                    _, loc = loc.split(":", 1)
 
-                if '..' in loc:
-                    start_str, end_str = loc.split('..', 1)
+                if ".." in loc:
+                    start_str, end_str = loc.split("..", 1)
                     # Strip uncertainty markers (<, >, ?).
-                    start_str = start_str.lstrip('<>?')
-                    end_str = end_str.lstrip('<>?')
+                    start_str = start_str.lstrip("<>?")
+                    end_str = end_str.lstrip("<>?")
                     try:
                         start = int(start_str) if start_str else None
                     except ValueError:
@@ -436,7 +447,7 @@ def _parse_ft_lines(
                     except ValueError:
                         end = None
                 else:
-                    pos_str = loc.lstrip('<>?')
+                    pos_str = loc.lstrip("<>?")
                     try:
                         pos = int(pos_str) if pos_str else None
                         start = pos
@@ -453,12 +464,12 @@ def _parse_ft_lines(
         else:
             # Continuation line: qualifier or qualifier value continuation.
             stripped = content.strip()
-            if stripped.startswith('/'):
+            if stripped.startswith("/"):
                 # New qualifier.
                 _save_qualifier()
 
-                if '=' in stripped:
-                    q_name, q_value = stripped.split('=', 1)
+                if "=" in stripped:
+                    q_name, q_value = stripped.split("=", 1)
                     q_name = q_name[1:]  # Remove leading '/'.
                     current_qualifier_name = q_name
                     current_qualifier_value_parts = [q_value]
@@ -527,9 +538,7 @@ def _parse_xml_features(
                 begin_pos = (
                     begin_elem.get("position") if begin_elem is not None else None
                 )
-                end_pos = (
-                    end_elem.get("position") if end_elem is not None else None
-                )
+                end_pos = end_elem.get("position") if end_elem is not None else None
                 try:
                     start = int(begin_pos) if begin_pos else None
                 except (ValueError, TypeError):
@@ -554,9 +563,7 @@ def _parse_xml_features(
         note = description
         if original and variation:
             variant_note = f"{original} -> {variation}"
-            note = (
-                f"{variant_note} ({description})" if description else variant_note
-            )
+            note = f"{variant_note} ({description})" if description else variant_note
 
         feature_dict = {
             "feature_type": feature_type,
@@ -689,7 +696,11 @@ def _process_uniprot_entry(
                 isoform_id_of_canonical = uniprot_isoform_id
             else:
                 # Non-canonical isoform: look up sequence in FASTA file.
-                isoform_sequence = isoform_sequences.get(uniprot_isoform_id) if uniprot_isoform_id else None
+                isoform_sequence = (
+                    isoform_sequences.get(uniprot_isoform_id)
+                    if uniprot_isoform_id
+                    else None
+                )
                 if isoform_sequence is None:
                     isoform_sequence = "None"
                     logger.debug(
@@ -758,7 +769,7 @@ def _parse_uniprot_dat_entry(
     for line in entry_lines:
         # Handle both bytes and strings
         if isinstance(line, bytes):
-            line = line.decode('utf-8').rstrip()
+            line = line.decode("utf-8").rstrip()
         else:
             line = line.rstrip()
         if not line:
@@ -772,7 +783,9 @@ def _parse_uniprot_dat_entry(
                 field_value = "\n".join(current_value).strip()
                 # For fields that can have multiple lines (like DT and DR), append instead of overwrite
                 if current_field in entry_data and current_field in ["DT", "DR"]:
-                    entry_data[current_field] = entry_data[current_field] + "\n" + field_value
+                    entry_data[current_field] = (
+                        entry_data[current_field] + "\n" + field_value
+                    )
                 else:
                     entry_data[current_field] = field_value
 
@@ -841,7 +854,9 @@ def _parse_uniprot_dat_entry(
             entry_modified = date_part
             # Extract sequence version number
             try:
-                version_str = desc_part.split("sequence version")[-1].strip().rstrip(".")
+                version_str = (
+                    desc_part.split("sequence version")[-1].strip().rstrip(".")
+                )
                 entry_version = int(version_str)
             except (ValueError, IndexError):
                 pass
@@ -910,7 +925,7 @@ def _parse_uniprot_dat_entry(
         for line in entry_lines:
             # Handle both bytes and strings
             if isinstance(line, bytes):
-                line = line.decode('utf-8').rstrip()
+                line = line.decode("utf-8").rstrip()
             else:
                 line = line.rstrip()
             if line.startswith("SQ   "):
@@ -961,7 +976,8 @@ def _parse_uniprot_dat_entry(
                         if isoform_id:
                             current_isoform = {
                                 "id": isoform_id,
-                                "canonical": "Note=" in line and "displayed" in line.lower(),
+                                "canonical": "Note=" in line
+                                and "displayed" in line.lower(),
                             }
                             if current_isoform["canonical"]:
                                 isoform_id_of_canonical = isoform_id
@@ -999,28 +1015,34 @@ def _parse_uniprot_dat_entry(
                         )
                     isoform_entry["sequence"] = isoform_sequence
 
-                isoform_entry["id_of_canonical_isoform"] = isoform_id_of_canonical or "None"
+                isoform_entry["id_of_canonical_isoform"] = (
+                    isoform_id_of_canonical or "None"
+                )
                 all_entry_info.append(isoform_entry)
         else:
             # No isoforms found in alternative products, use canonical entry.
-            all_entry_info.append({
+            all_entry_info.append(
+                {
+                    **base_entry_info,
+                    "id": uniprot_id,
+                    "uniprot_isoform_id": "None",
+                    "isoform_canonical": True,
+                    "has_isoforms": False,
+                    "id_of_canonical_isoform": "None",
+                }
+            )
+    else:
+        # No alternative products: single canonical entry.
+        all_entry_info.append(
+            {
                 **base_entry_info,
                 "id": uniprot_id,
                 "uniprot_isoform_id": "None",
                 "isoform_canonical": True,
                 "has_isoforms": False,
                 "id_of_canonical_isoform": "None",
-            })
-    else:
-        # No alternative products: single canonical entry.
-        all_entry_info.append({
-            **base_entry_info,
-            "id": uniprot_id,
-            "uniprot_isoform_id": "None",
-            "isoform_canonical": True,
-            "has_isoforms": False,
-            "id_of_canonical_isoform": "None",
-        })
+            }
+        )
 
     return all_entry_info
 
@@ -1093,44 +1115,48 @@ def make_uniprot_isoform_mapping(
 
     # Define the column headers for the output TSV file.
     header_fields = [
-        "id",                        # Unique identifier (isoform ID or uniprot_id).
-        "uniprot_id",                # UniProt accession number.
-        "dataset",                   # UniProt dataset (e.g., "Swiss-Prot", "TrEMBL").
-        "entry_name",                # UniProt entry name.
-        "entry_created",             # Date the entry was created.
-        "entry_modified",            # Date the entry was last modified.
-        "entry_version",             # Version number of the entry.
-        "uniprot_isoform_id",        # Isoform identifier (e.g., "P31946-2").
-        "isoform_canonical",         # Boolean: True if this is the canonical isoform.
-        "has_isoforms",              # Boolean: True if the entry has multiple isoforms.
-        "sequence",                  # Amino acid sequence.
-        "id_of_canonical_isoform",   # ID of the canonical isoform.
-        "protein_existence",        # Protein existence level (PE field).
-        "ensembl_enst_id",           # Ensembl transcript ID (semicolon-separated if multiple).
+        "id",  # Unique identifier (isoform ID or uniprot_id).
+        "uniprot_id",  # UniProt accession number.
+        "dataset",  # UniProt dataset (e.g., "Swiss-Prot", "TrEMBL").
+        "entry_name",  # UniProt entry name.
+        "entry_created",  # Date the entry was created.
+        "entry_modified",  # Date the entry was last modified.
+        "entry_version",  # Version number of the entry.
+        "uniprot_isoform_id",  # Isoform identifier (e.g., "P31946-2").
+        "isoform_canonical",  # Boolean: True if this is the canonical isoform.
+        "has_isoforms",  # Boolean: True if the entry has multiple isoforms.
+        "sequence",  # Amino acid sequence.
+        "id_of_canonical_isoform",  # ID of the canonical isoform.
+        "protein_existence",  # Protein existence level (PE field).
+        "ensembl_enst_id",  # Ensembl transcript ID (semicolon-separated if multiple).
     ]
 
     # Feature table columns (written to a separate TSV when parse_features=True).
     # These are imported separately and joined as an array<struct> field.
     feature_fields = [
-        "entry_id",       # Links to 'id' in the main table.
-        "feature_type",   # e.g., VARIANT, DOMAIN, SIGNAL, CHAIN, MOD_RES.
-        "location",       # Raw location string (e.g., "1..26", "<1..15").
-        "start",          # Parsed start position.
-        "end",            # Parsed end position.
-        "note",           # Feature description/note.
-        "evidence",       # Evidence codes.
-        "feature_id",     # Feature identifier (e.g., "VAR_009122").
+        "entry_id",  # Links to 'id' in the main table.
+        "feature_type",  # e.g., VARIANT, DOMAIN, SIGNAL, CHAIN, MOD_RES.
+        "location",  # Raw location string (e.g., "1..26", "<1..15").
+        "start",  # Parsed start position.
+        "end",  # Parsed end position.
+        "note",  # Feature description/note.
+        "evidence",  # Evidence codes.
+        "feature_id",  # Feature identifier (e.g., "VAR_009122").
     ]
 
     # Detect file format based on extension
-    is_dat_file = uniprot_file_path.endswith('.dat') or uniprot_file_path.endswith('.dat.gz')
-    is_xml_file = uniprot_file_path.endswith('.xml') or uniprot_file_path.endswith('.xml.gz')
+    is_dat_file = uniprot_file_path.endswith(".dat") or uniprot_file_path.endswith(
+        ".dat.gz"
+    )
+    is_xml_file = uniprot_file_path.endswith(".xml") or uniprot_file_path.endswith(
+        ".xml.gz"
+    )
 
     if not (is_dat_file or is_xml_file):
         # Try to infer from path
-        if '.dat' in uniprot_file_path.lower():
+        if ".dat" in uniprot_file_path.lower():
             is_dat_file = True
-        elif '.xml' in uniprot_file_path.lower():
+        elif ".xml" in uniprot_file_path.lower():
             is_xml_file = True
         else:
             raise ValueError(
@@ -1174,8 +1200,9 @@ def make_uniprot_isoform_mapping(
 
     try:
         # Open XML file from local disk.
-        with gzip.open(local_file_path, "rb") as file, \
-             hl.utils.hadoop_open(temp_output_path, mode="w") as o:
+        with gzip.open(local_file_path, "rb") as file, hl.utils.hadoop_open(
+            temp_output_path, mode="w"
+        ) as o:
             _ = o.write("\t".join(header_fields) + "\n")
 
             human_entries_processed = 0
@@ -1193,9 +1220,7 @@ def make_uniprot_isoform_mapping(
             features_handle = None
             features_write_buffer = []
             if parse_features and temp_features_path:
-                features_handle = hl.utils.hadoop_open(
-                    temp_features_path, mode="w"
-                )
+                features_handle = hl.utils.hadoop_open(temp_features_path, mode="w")
                 features_handle.write(tab.join(feature_fields) + newline)
 
             if is_xml_file:
@@ -1225,7 +1250,9 @@ def make_uniprot_isoform_mapping(
                             # Returns a list of dictionaries, one per isoform (or one for
                             # entries without isoforms).
                             all_entry_info = _process_uniprot_entry(
-                                elem, isoform_sequences, tag_prefix=tag_prefix,
+                                elem,
+                                isoform_sequences,
+                                tag_prefix=tag_prefix,
                                 parse_features=parse_features,
                             )
 
@@ -1233,7 +1260,10 @@ def make_uniprot_isoform_mapping(
                             for entry_dict in all_entry_info:
                                 # Extract values in the same order as header_fields.
                                 # Use get with default to avoid KeyError
-                                row_values = [str(entry_dict.get(field, "")) for field in header_fields]
+                                row_values = [
+                                    str(entry_dict.get(field, ""))
+                                    for field in header_fields
+                                ]
                                 # Join with tabs and add to buffer
                                 write_buffer.append(tab.join(row_values) + newline)
                                 total_isoforms_written += 1
@@ -1242,22 +1272,38 @@ def make_uniprot_isoform_mapping(
                                 if features_handle is not None:
                                     eid = str(entry_dict.get("id", ""))
                                     for feat in entry_dict.get("features", []):
-                                        features_write_buffer.append(tab.join([
-                                            eid,
-                                            str(feat.get("feature_type", "")),
-                                            str(feat.get("location", "")),
-                                            str(feat.get("start", "")) if feat.get("start") is not None else "",
-                                            str(feat.get("end", "")) if feat.get("end") is not None else "",
-                                            str(feat.get("note", "")),
-                                            str(feat.get("evidence", "")),
-                                            str(feat.get("id", "")),
-                                        ]) + newline)
+                                        features_write_buffer.append(
+                                            tab.join(
+                                                [
+                                                    eid,
+                                                    str(feat.get("feature_type", "")),
+                                                    str(feat.get("location", "")),
+                                                    (
+                                                        str(feat.get("start", ""))
+                                                        if feat.get("start") is not None
+                                                        else ""
+                                                    ),
+                                                    (
+                                                        str(feat.get("end", ""))
+                                                        if feat.get("end") is not None
+                                                        else ""
+                                                    ),
+                                                    str(feat.get("note", "")),
+                                                    str(feat.get("evidence", "")),
+                                                    str(feat.get("id", "")),
+                                                ]
+                                            )
+                                            + newline
+                                        )
 
                             # Write buffers when they reach threshold
                             if len(write_buffer) >= BUFFER_SIZE:
                                 o.write("".join(write_buffer))
                                 write_buffer = []
-                            if features_handle and len(features_write_buffer) >= BUFFER_SIZE:
+                            if (
+                                features_handle
+                                and len(features_write_buffer) >= BUFFER_SIZE
+                            ):
                                 features_handle.write("".join(features_write_buffer))
                                 features_write_buffer = []
 
@@ -1285,7 +1331,7 @@ def make_uniprot_isoform_mapping(
                 is_human = False
 
                 for line in file:
-                    line_str = line.decode('utf-8').rstrip()
+                    line_str = line.decode("utf-8").rstrip()
 
                     # Check if this is the start of a new entry (ID line)
                     if line_str.startswith("ID   "):
@@ -1293,12 +1339,16 @@ def make_uniprot_isoform_mapping(
                         if current_entry_lines and is_human:
                             human_entries_processed += 1
                             all_entry_info = _parse_uniprot_dat_entry(
-                                current_entry_lines, isoform_sequences,
+                                current_entry_lines,
+                                isoform_sequences,
                                 parse_features=parse_features,
                             )
                             # Buffer rows
                             for entry_dict in all_entry_info:
-                                row_values = [str(entry_dict.get(field, "")) for field in header_fields]
+                                row_values = [
+                                    str(entry_dict.get(field, ""))
+                                    for field in header_fields
+                                ]
                                 write_buffer.append(tab.join(row_values) + newline)
                                 total_isoforms_written += 1
 
@@ -1306,23 +1356,39 @@ def make_uniprot_isoform_mapping(
                                 if features_handle is not None:
                                     eid = str(entry_dict.get("id", ""))
                                     for feat in entry_dict.get("features", []):
-                                        features_write_buffer.append(tab.join([
-                                            eid,
-                                            str(feat.get("feature_type", "")),
-                                            str(feat.get("location", "")),
-                                            str(feat.get("start", "")) if feat.get("start") is not None else "",
-                                            str(feat.get("end", "")) if feat.get("end") is not None else "",
-                                            str(feat.get("note", "")),
-                                            str(feat.get("evidence", "")),
-                                            str(feat.get("id", "")),
-                                        ]) + newline)
+                                        features_write_buffer.append(
+                                            tab.join(
+                                                [
+                                                    eid,
+                                                    str(feat.get("feature_type", "")),
+                                                    str(feat.get("location", "")),
+                                                    (
+                                                        str(feat.get("start", ""))
+                                                        if feat.get("start") is not None
+                                                        else ""
+                                                    ),
+                                                    (
+                                                        str(feat.get("end", ""))
+                                                        if feat.get("end") is not None
+                                                        else ""
+                                                    ),
+                                                    str(feat.get("note", "")),
+                                                    str(feat.get("evidence", "")),
+                                                    str(feat.get("id", "")),
+                                                ]
+                                            )
+                                            + newline
+                                        )
 
                             # Write buffer when it reaches threshold (flush more frequently to reduce memory)
                             if len(write_buffer) >= BUFFER_SIZE:
                                 o.write("".join(write_buffer))
                                 write_buffer = []
                                 o.flush()  # Force flush to disk to free memory
-                            if features_handle and len(features_write_buffer) >= BUFFER_SIZE:
+                            if (
+                                features_handle
+                                and len(features_write_buffer) >= BUFFER_SIZE
+                            ):
                                 features_handle.write("".join(features_write_buffer))
                                 features_write_buffer = []
                                 features_handle.flush()
@@ -1369,11 +1435,15 @@ def make_uniprot_isoform_mapping(
                     if not (test_size and human_entries_processed >= test_size):
                         human_entries_processed += 1
                         all_entry_info = _parse_uniprot_dat_entry(
-                            current_entry_lines, isoform_sequences,
+                            current_entry_lines,
+                            isoform_sequences,
                             parse_features=parse_features,
                         )
                         for entry_dict in all_entry_info:
-                            row_values = [str(entry_dict.get(field, "")) for field in header_fields]
+                            row_values = [
+                                str(entry_dict.get(field, ""))
+                                for field in header_fields
+                            ]
                             write_buffer.append(tab.join(row_values) + newline)
                             total_isoforms_written += 1
 
@@ -1381,16 +1451,29 @@ def make_uniprot_isoform_mapping(
                             if features_handle is not None:
                                 eid = str(entry_dict.get("id", ""))
                                 for feat in entry_dict.get("features", []):
-                                    features_write_buffer.append(tab.join([
-                                        eid,
-                                        str(feat.get("feature_type", "")),
-                                        str(feat.get("location", "")),
-                                        str(feat.get("start", "")) if feat.get("start") is not None else "",
-                                        str(feat.get("end", "")) if feat.get("end") is not None else "",
-                                        str(feat.get("note", "")),
-                                        str(feat.get("evidence", "")),
-                                        str(feat.get("id", "")),
-                                    ]) + newline)
+                                    features_write_buffer.append(
+                                        tab.join(
+                                            [
+                                                eid,
+                                                str(feat.get("feature_type", "")),
+                                                str(feat.get("location", "")),
+                                                (
+                                                    str(feat.get("start", ""))
+                                                    if feat.get("start") is not None
+                                                    else ""
+                                                ),
+                                                (
+                                                    str(feat.get("end", ""))
+                                                    if feat.get("end") is not None
+                                                    else ""
+                                                ),
+                                                str(feat.get("note", "")),
+                                                str(feat.get("evidence", "")),
+                                                str(feat.get("id", "")),
+                                            ]
+                                        )
+                                        + newline
+                                    )
 
             # Write any remaining buffered rows.
             if write_buffer:
@@ -1425,7 +1508,10 @@ def make_uniprot_isoform_mapping(
     if parse_features and temp_features_path:
         logger.info("Importing features table and joining to main table...")
         features_ht = hl.import_table(
-            temp_features_path, impute=True, missing="None", min_partitions=100,
+            temp_features_path,
+            impute=True,
+            missing="None",
+            min_partitions=100,
         )
         # Group features by entry_id and collect into array<struct>.
         features_ht = features_ht.group_by("entry_id").aggregate(
@@ -1452,9 +1538,7 @@ def make_uniprot_isoform_mapping(
 # Helper functions for querying UniProt APIs.
 ########################################################################################
 def _get(
-    url: str,
-    params: Optional[Dict[str, str]] = None,
-    timeout: int = 20
+    url: str, params: Optional[Dict[str, str]] = None, timeout: int = 20
 ) -> Dict[str, Any]:
     """
     Make a GET request to the UniProt API.
@@ -1511,7 +1595,7 @@ def _release_from_unisave_entry(
     # Find the earliest entry version (first time this entry appeared in Swiss-Prot).
     # Use 1e20 as default for entries without entryVersion to ensure they're sorted
     # last.
-    #first = min(results, key=lambda r: r.get("entryVersion", 1e20))
+    # first = min(results, key=lambda r: r.get("entryVersion", 1e20))
     rel = results[-1].get("lastRelease")
 
     # Find when the sequence version last changed.
@@ -1585,8 +1669,12 @@ def _get_uniprot_entry_status(acc: str) -> hl.Struct:
         entry = _get(UNIPROTKB_ENTRY_URL.format(acc=acc))
     except requests.HTTPError as e:
         # Entry not found in UniProtKB - return default struct with all None values.
-        status_code = e.response.status_code if hasattr(e, 'response') and e.response else None
-        logger.debug(f"UniProtKB entry not found for accession {acc} (status: {status_code})")
+        status_code = (
+            e.response.status_code if hasattr(e, "response") and e.response else None
+        )
+        logger.debug(
+            f"UniProtKB entry not found for accession {acc} (status: {status_code})"
+        )
         return _create_default_reasons_struct()
 
     # Extract inactive reason information from the entry.
@@ -1597,7 +1685,9 @@ def _get_uniprot_entry_status(acc: str) -> hl.Struct:
 
     # Get merge/demerge target from the entry itself (if available).
     # This is the accession that this entry was merged into or demerged from.
-    targets_from_entry = inactive.get("mergeDemergeTo") or inactive.get("mergedInto") or None
+    targets_from_entry = (
+        inactive.get("mergeDemergeTo") or inactive.get("mergedInto") or None
+    )
 
     # Extract sequence version from entry audit information.
     audit = entry.get("entryAudit")
@@ -1644,7 +1734,7 @@ def _get_uniprot_entry_status(acc: str) -> hl.Struct:
     # If the reason is "merged" or "demerged" and we have release information,
     # use the earliest release date. Otherwise, clear the merge information.
     if reason in {"merged", "demerged"} and merged_releases:
-        #merged_releases = sorted(set(merged_releases))[0]
+        # merged_releases = sorted(set(merged_releases))[0]
         merged_releases = merged_releases[-1]
     else:
         merged_releases = None
@@ -1653,7 +1743,7 @@ def _get_uniprot_entry_status(acc: str) -> hl.Struct:
     # Process replacement information.
     # If this entry replaced other entries, get the earliest replacement release.
     if replaced_targets:
-        #replaced_releases = sorted(set(replaced_releases))[0]
+        # replaced_releases = sorted(set(replaced_releases))[0]
         replaced_releases = replaced_releases[-1]
     else:
         replaced_releases = None
@@ -1713,6 +1803,7 @@ def _get_uniprot_reasons_schema(key_field_name: str = "id") -> hl.tstruct:
         sequence_version=hl.tint32,
     )
 
+
 def _create_reasons_table(
     reasons: hl.StructExpression,
     key_field_name: str,
@@ -1734,9 +1825,7 @@ def _create_reasons_table(
         table_data.append(struct)
 
     return (
-        hl.Table.parallelize(table_data, schema=schema)
-        .key_by(key_field_name)
-        .cache()
+        hl.Table.parallelize(table_data, schema=schema).key_by(key_field_name).cache()
     )
 
 
@@ -1782,13 +1871,11 @@ def _add_matched_uniprot_info(
             uniprot_info=x,
             matched_uniprot_info=info_array2.find(
                 lambda y: y[field_to_match] == x[field_to_match]
-            )
+            ),
         )
     )
     if filter_to_no_match:
-        info_array = info_array.filter(
-            lambda x: hl.is_missing(x.matched_uniprot_info)
-        )
+        info_array = info_array.filter(lambda x: hl.is_missing(x.matched_uniprot_info))
 
     return info_array
 
@@ -1902,7 +1989,9 @@ def join_uniprot_isoform_mappings(
     logger.info(f"Starting join of UniProt isoform mappings: {release1} vs {release2}")
     initial_count_1 = ht1.count()
     initial_count_2 = ht2.count()
-    logger.info(f"Input table sizes: release {release1}: {initial_count_1} rows, release {release2}: {initial_count_2} rows")
+    logger.info(
+        f"Input table sizes: release {release1}: {initial_count_1} rows, release {release2}: {initial_count_2} rows"
+    )
 
     # Filter out rows with missing sequences (required for matching).
     ht1 = ht1.filter(hl.is_defined(ht1.sequence))
@@ -1945,7 +2034,8 @@ def join_uniprot_isoform_mappings(
     # the same (e.g., sequence corrections or updates).
     logger.info("Matching strategy 3: uniprot_id and uniprot_isoform_id")
     matched_ht3, ht = _determine_matched_entries(
-        ht, "uniprot_id",
+        ht,
+        "uniprot_id",
         field_to_match="uniprot_isoform_id",
         release1=release1,
         release2=release2,
@@ -1982,7 +2072,9 @@ def join_uniprot_isoform_mappings(
     logger.info("Creating lookup tables for reasons...")
     reasons_id_ht = _create_reasons_table(reasons_by_id, "id")
     uniprot_reasons_id_ht = _create_reasons_table(reasons_by_uniprot_id, "uniprot_id")
-    logger.info(f"Created lookup tables: {reasons_id_ht.count()} entries by id, {uniprot_reasons_id_ht.count()} entries by uniprot_id")
+    logger.info(
+        f"Created lookup tables: {reasons_id_ht.count()} entries by id, {uniprot_reasons_id_ht.count()} entries by uniprot_id"
+    )
 
     # Annotate with reasons for mismatches.
     ht = ht.annotate(

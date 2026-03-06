@@ -1,7 +1,7 @@
 """Resources for processing missense scores."""
 
 from gnomad.resources.grch38.reference_data import vep_context
-from gnomad.resources.resource_utils import TableResource, ExpressionResource
+from gnomad.resources.resource_utils import ExpressionResource, TableResource
 
 ########################################################################################
 # UniProt resource paths
@@ -9,28 +9,52 @@ from gnomad.resources.resource_utils import TableResource, ExpressionResource
 
 UNIPROT_MAPPING_RESOURCES = {
     "2021_02": {
-        "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_02.ht"),
-        "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_02.ht"),
+        "sprot": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_02.ht"
+        ),
+        "trembl": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_02.ht"
+        ),
     },
     "2021_03": {
-        "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_03.ht"),
-        "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_03.ht"),
+        "sprot": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_03.ht"
+        ),
+        "trembl": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_03.ht"
+        ),
     },
     "2021_04": {
-        "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_04.ht"),
-        "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_04.ht"),
+        "sprot": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2021_04.ht"
+        ),
+        "trembl": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2021_04.ht"
+        ),
     },
     "2022_01": {
-        "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_01.ht"),
-        "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_01.ht"),
+        "sprot": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_01.ht"
+        ),
+        "trembl": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_01.ht"
+        ),
     },
     "2022_02": {
-        "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_02.ht"),
-        "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_02.ht"),
+        "sprot": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2022_02.ht"
+        ),
+        "trembl": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2022_02.ht"
+        ),
     },
     "2025_10": {
-        "sprot": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2025_10.ht"),
-        "trembl": TableResource("gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2025_10.ht"),
+        "sprot": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_sprot-2025_10.ht"
+        ),
+        "trembl": TableResource(
+            "gs://gnomad-julia/genetics_gym/resources/uniprot_trembl-2025_10.ht"
+        ),
     },
 }
 
@@ -44,9 +68,7 @@ GENCODE_TRANSCRIPTS_FASTA_PATH = (
 GENCODE_TRANSLATIONS_FASTA_PATH = (
     "gs://gnomad-julia/proemis3d/resources/gencode.v39.pc_translations.fa.gz"
 )
-GENCODE_GTF_PATH = (
-    "gs://gcp-public-data--gnomad/resources/grch38/gencode/gencode.v39.annotation.gtf.gz"
-)
+GENCODE_GTF_PATH = "gs://gcp-public-data--gnomad/resources/grch38/gencode/gencode.v39.annotation.gtf.gz"
 
 # Output paths for GENCODE mapping Hail Tables.
 GENCODE_TRANSCRIPTS = TableResource(
@@ -131,9 +153,7 @@ AM_ISOFORMS_PATH = (
 # Protein-level file: all possible single-aa substitutions for 20k UniProt
 # canonical isoforms (216M variants). UniProt accessions, no genomic coords.
 # Columns: uniprot_id, protein_variant, am_pathogenicity, am_class.
-AM_AA_SUBSTITUTIONS_PATH = (
-    "gs://dm_alphamissense/AlphaMissense_aa_substitutions.tsv.gz"
-)
+AM_AA_SUBSTITUTIONS_PATH = "gs://dm_alphamissense/AlphaMissense_aa_substitutions.tsv.gz"
 # NOTE (genetics-gym-final difference): This was named AM_CANONICAL_PATH in
 # genetics-gym-final. Renamed to AM_HG38_PATH for consistency with
 # genetics_gym_cleaned.
@@ -142,15 +162,11 @@ AM_HG38_PATH = "gs://dm_alphamissense/AlphaMissense_hg38.tsv.gz"
 AF2_UNIPROT_ISOFORM_MAPPING = TableResource(
     "gs://genetics-gym-not-public/Emily/af2db_uniprot_final.ht"
 )
-MPC = TableResource(
-    "gs://gcp-public-data--gnomad/papers/2026-rmc/gnomad_v4.1.1_mpc.ht"
-)
+MPC = TableResource("gs://gcp-public-data--gnomad/papers/2026-rmc/gnomad_v4.1.1_mpc.ht")
 RASP = TableResource(
     "gs://nnfc-fdp-konrad-public/RaSP/rasp_preds_alphafold_UP000005640_9606_HUMAN_v2.ht"
 )
-PROTEINMPNN = TableResource(
-    "gs://missense-scoring/mpnn-outputs/AF_total_variants.ht"
-)
+PROTEINMPNN = TableResource("gs://missense-scoring/mpnn-outputs/AF_total_variants.ht")
 PHYLOP = TableResource(
     "gs://gnomad/v4.0/annotations/in_silico_predictors/gnomad.v4.0.phylop.grch38.ht"
 )
