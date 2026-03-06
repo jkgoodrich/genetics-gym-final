@@ -5,9 +5,9 @@ import logging
 
 import hail as hl
 
-from resources.constants import KEY_GROUPS, SCORE_FIELDS, SCORE_KEY_GROUPS
-from resources.paths import IMPORTED_VSM_PATH
-from utils.importing import get_scores_config, import_score
+from genetics_gym.resources.constants import KEY_GROUPS, SCORE_FIELDS, SCORE_KEY_GROUPS
+from genetics_gym.resources.paths import IMPORTED_VSM_PATH
+from genetics_gym.utils.importing import get_scores_config, import_score
 
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",

@@ -6,15 +6,15 @@ import logging
 import hail as hl
 from gnomad.resources.grch38.reference_data import vep_context
 
-from resources.constants import TEST_GENE_INTERVALS, VEP_VERSION
-from resources.resources import (
+from genetics_gym.resources.constants import TEST_GENE_INTERVALS, VEP_VERSION
+from genetics_gym.resources.resources import (
     GENCODE_VERSIONS,
     MISSENSE_TRANSCRIPT_LINKER,
     UNIPROT_RELEASES,
     get_gencode_resource,
     get_uniprot_resource,
 )
-from utils.linkers import (
+from genetics_gym.utils.linkers import (
     GENCODE_TRANSLATIONS_COLNAMES,
     build_gencode_cds_overlap_ht,
     build_missense_transcript_linker,
@@ -24,7 +24,7 @@ from utils.linkers import (
     make_gencode_cds_table,
     make_gencode_uniprot_map,
 )
-from utils.uniprot import (
+from genetics_gym.utils.uniprot import (
     extract_human_dat,
     join_uniprot_isoform_mappings,
     make_uniprot_isoform_mapping,

@@ -13,17 +13,19 @@ Key repos:
 
 ```
 genetics-gym-final/
-├── resources/                    # Configuration and paths (unchanged)
-│   ├── constants.py              # Field name constants, score config groups
-│   ├── resources.py              # GCS path definitions using TableResource
-│   ├── paths.py                  # Output write paths
-│   └── functions.py              # locus_alleles_to_chr_pos_ref_alt() helper
-├── utils/                        # Shared utility modules
+├── genetics_gym/                 # Top-level package (matches gnomad_methods/gnomad_constraint convention)
 │   ├── __init__.py
-│   ├── importing.py              # import_score(), 16 parse_*() functions, get_scores_config()
-│   ├── validation.py             # validate_*(), log_*(), shared helpers, validator registries
-│   ├── linkers.py                # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
-│   └── uniprot.py                # UniProt XML/DAT parsing, API queries, isoform mapping
+│   ├── resources/                # Configuration and paths
+│   │   ├── constants.py          # Field name constants, score config groups
+│   │   ├── resources.py          # GCS path definitions using TableResource
+│   │   ├── paths.py              # Output write paths
+│   │   └── functions.py          # locus_alleles_to_chr_pos_ref_alt() helper
+│   └── utils/                    # Shared utility modules
+│       ├── __init__.py
+│       ├── importing.py          # import_score(), 16 parse_*() functions, get_scores_config()
+│       ├── validation.py         # validate_*(), log_*(), shared helpers, validator registries
+│       ├── linkers.py            # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
+│       └── uniprot.py            # UniProt XML/DAT parsing, API queries, isoform mapping
 ├── data_preprocessing/           # CLI entry-point scripts
 │   ├── import_vsm.py             # CLI: import raw scores → checkpoint HTs
 │   ├── validate_vsm.py           # CLI: validate imported scores (UniProt mapping checks)
@@ -47,9 +49,9 @@ export PATH="/Users/jgoodric/google-cloud-sdk/bin:/usr/bin:/usr/local/bin:$PATH"
 source /Users/jgoodric/miniconda3/etc/profile.d/conda.sh && conda activate hail
 
 rm -f /tmp/pyfiles.zip
-# Run from genetics-gym-final root — zip resources/ and utils/ together:
+# Run from genetics-gym-final root — zip genetics_gym/ package:
 cd /Users/jgoodric/PycharmProjects/genetics-gym-final
-zip -r /tmp/pyfiles.zip resources/ utils/ -x '*.pyc' '*__pycache__*'
+zip -r /tmp/pyfiles.zip genetics_gym/ -x '*.pyc' '*__pycache__*'
 cd /Users/jgoodric/PycharmProjects/gnomad_methods
 zip -r /tmp/pyfiles.zip gnomad/ -x '*.pyc' '*__pycache__*' '*.DS_Store'
 
@@ -101,7 +103,7 @@ Each CLI script exposes a `get_parser()` function for its argparse parser. `sphi
 --overwrite
 ```
 
-## utils/validation.py Organization
+## genetics_gym/utils/validation.py Organization
 
 Four sections, each with a comment header:
 1. **Shared helpers** — `_get_canonical_uniprot_ht`, `_get_all_isoforms_uniprot_ht`, `_validate_bare_uniprot_mapping`, `_reconstruct_and_match_sequences`, `_validate_coverage`, `_log_coverage_summary`, `_log_sequence_match_summary`
@@ -113,11 +115,11 @@ Functions with unique logic (not delegated to helpers): `validate_esm1b` (custom
 
 ## GCS Path Centralization
 
-All GCS output paths live in `resources/paths.py` (`IMPORTED_VSM_PATH`, `VSM_VALIDATION_PATH`, `WRITE_VSM_TABLES_PATH`, `FORMATTED_VSM_HT_PATHS`). No hardcoded `gs://` paths outside `resources/` and `utils/uniprot.py` (which defines its own input path constants).
+All GCS output paths live in `genetics_gym/resources/paths.py` (`IMPORTED_VSM_PATH`, `VSM_VALIDATION_PATH`, `WRITE_VSM_TABLES_PATH`, `FORMATTED_VSM_HT_PATHS`). No hardcoded `gs://` paths outside `genetics_gym/resources/` and `genetics_gym/utils/uniprot.py` (which defines its own input path constants).
 
 ## import_score() Pipeline
 
-The `import_score()` function in `utils/importing.py` runs these steps in order:
+The `import_score()` function in `genetics_gym/utils/importing.py` runs these steps in order:
 1. `hl.import_table()` with `import_args`
 2. `parse_func(ht)` — constructs `locus`/`alleles`, resolves identifiers, adds new fields
 3. `rename_fields` — applied after parse
@@ -154,7 +156,7 @@ gs://gnomad-julia/genetics_gym/linkers/intermediate/gencode_v39_cds.ht
 
 ## UniProt Resources
 
-`UNIPROT_MAPPING_RESOURCES` in `resources/resources.py`: `{release: {db: TableResource}}`
+`UNIPROT_MAPPING_RESOURCES` in `genetics_gym/resources/resources.py`: `{release: {db: TableResource}}`
 - Releases: `2021_02`, `2021_03`, `2021_04`, `2022_02`, `2025_10`
 - DBs: `sprot`, `trembl`
 - **ESM1B + MisFit use 2021_04**
@@ -203,16 +205,16 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 No lazy imports — always use top-level imports unless needed to resolve circular imports.
 
 **Utils function I/O rules:**
-- `utils/` functions must be pure transformations: take Hail Tables in, return Hail Tables out.
-- No reading from file paths or resource constants inside `utils/` functions (no `hl.read_table()`, `resource.ht()`, etc.).
-- No writing to paths inside `utils/` functions (no `.write()`, `.checkpoint()`).
+- `genetics_gym/utils/` functions must be pure transformations: take Hail Tables in, return Hail Tables out.
+- No reading from file paths or resource constants inside `genetics_gym/utils/` functions (no `hl.read_table()`, `resource.ht()`, etc.).
+- No writing to paths inside `genetics_gym/utils/` functions (no `.write()`, `.checkpoint()`).
 - All I/O (reading inputs, writing outputs) belongs in CLI scripts (`data_preprocessing/`).
 - Utils functions taking a single Hail Table should name the parameter ``ht``; use descriptive names only when taking multiple HTs.
 - FASTA/file format converters (e.g., `convert_fasta_to_table`) are an exception — they take explicit paths as parameters.
 
 Run `pre-commit run --all-files` to check. Hooks run automatically on `git commit`.
 
-Build docs: `cd docs && ./build.sh` — generates API reference for `data_preprocessing/`, `utils/`, and `resources/` into `docs/html/`.
+Build docs: `cd docs && ./build.sh` — generates API reference for `data_preprocessing/` and `genetics_gym/` into `docs/html/`.
 
 ## Dependencies
 

@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, List, Optional
 import hail as hl
 from gnomad.resources.grch38.reference_data import vep_context
 
-from resources.constants import (
+from genetics_gym.resources.constants import (
     AA_ALT_FIELD,
     AA_POS_FIELD,
     AA_REF_FIELD,
@@ -22,7 +22,7 @@ from resources.constants import (
     UNIPROT_ISOFORM_FIELD,
     VEP_VERSION,
 )
-from resources.resources import (
+from genetics_gym.resources.resources import (
     AM_AA_SUBSTITUTIONS_PATH,
     AM_ISOFORMS_PATH,
     CADD_PATH,

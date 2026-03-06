@@ -15,16 +15,18 @@ The pipeline has four stages, each driven by a CLI script in `data_preprocessing
 
 ```
 genetics-gym-final/
-├── resources/                    # Configuration and paths
-│   ├── constants.py              # Field name constants, score config groups
-│   ├── resources.py              # GCS path definitions using TableResource
-│   ├── paths.py                  # Output write paths
-│   └── functions.py              # locus_alleles_to_chr_pos_ref_alt() helper
-├── utils/                        # Shared utility modules
-│   ├── importing.py              # import_score(), parse_*() functions, get_scores_config()
-│   ├── validation.py             # validate_*(), log_*(), shared helpers, validator registries
-│   ├── linkers.py                # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
-│   └── uniprot.py                # UniProt XML/DAT parsing, API queries, isoform mapping
+├── genetics_gym/                 # Top-level package
+│   ├── __init__.py
+│   ├── resources/                # Configuration and paths
+│   │   ├── constants.py          # Field name constants, score config groups
+│   │   ├── resources.py          # GCS path definitions using TableResource
+│   │   ├── paths.py              # Output write paths
+│   │   └── functions.py          # locus_alleles_to_chr_pos_ref_alt() helper
+│   └── utils/                    # Shared utility modules
+│       ├── importing.py          # import_score(), parse_*() functions, get_scores_config()
+│       ├── validation.py         # validate_*(), log_*(), shared helpers, validator registries
+│       ├── linkers.py            # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
+│       └── uniprot.py            # UniProt XML/DAT parsing, API queries, isoform mapping
 ├── data_preprocessing/           # CLI entry-point scripts
 │   ├── import_vsm.py             # Import raw scores → checkpoint HTs
 │   ├── validate_vsm.py           # Validate imported scores (UniProt mapping checks)
@@ -42,12 +44,12 @@ genetics-gym-final/
 
 ## Usage
 
-Scripts are submitted to a Dataproc cluster via `hailctl`. The `resources/` and `utils/` directories (plus `gnomad_methods`) are zipped and passed as `--pyfiles`:
+Scripts are submitted to a Dataproc cluster via `hailctl`. The `genetics_gym/` package (plus `gnomad_methods`) is zipped and passed as `--pyfiles`:
 
 ```bash
 # Build pyfiles zip
 cd /path/to/genetics-gym-final
-zip -r /tmp/pyfiles.zip resources/ utils/ -x '*.pyc' '*__pycache__*'
+zip -r /tmp/pyfiles.zip genetics_gym/ -x '*.pyc' '*__pycache__*'
 cd /path/to/gnomad_methods
 zip -r /tmp/pyfiles.zip gnomad/ -x '*.pyc' '*__pycache__*' '*.DS_Store'
 

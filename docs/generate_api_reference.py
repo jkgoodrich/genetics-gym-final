@@ -16,7 +16,7 @@ sys.path.insert(0, REPOSITORY_ROOT_PATH)
 DOCS_DIRECTORY = os.path.join(REPOSITORY_ROOT_PATH, "docs")
 
 # Packages to document (relative to project root).
-ROOT_PACKAGES = ["data_preprocessing", "utils", "resources"]
+ROOT_PACKAGES = ["data_preprocessing", "genetics_gym"]
 
 EXCLUDE_PACKAGES = ["__pycache__"]
 

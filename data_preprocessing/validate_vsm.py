@@ -5,9 +5,9 @@ import logging
 
 import hail as hl
 
-from resources.paths import IMPORTED_VSM_PATH, VSM_VALIDATION_PATH
-from utils.importing import get_scores_config
-from utils.validation import (
+from genetics_gym.resources.paths import IMPORTED_VSM_PATH, VSM_VALIDATION_PATH
+from genetics_gym.utils.importing import get_scores_config
+from genetics_gym.utils.validation import (
     COVERAGE_VALIDATORS,
     SEQUENCE_VALIDATORS,
     VALIDATORS,

@@ -4,7 +4,7 @@ import logging
 
 import hail as hl
 
-from resources.constants import (
+from genetics_gym.resources.constants import (
     AA_POS_FIELD,
     AA_REF_FIELD,
     AM_SCORE_FIELD,
@@ -15,8 +15,8 @@ from resources.constants import (
     UNIPROT_ID_FIELD,
     UNIPROT_ISOFORM_FIELD,
 )
-from resources.paths import VSM_VALIDATION_PATH
-from resources.resources import get_gencode_resource, get_uniprot_resource
+from genetics_gym.resources.paths import VSM_VALIDATION_PATH
+from genetics_gym.resources.resources import get_gencode_resource, get_uniprot_resource
 
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",
@@ -475,7 +475,10 @@ def log_uniprot_validation_summary(
 
         if query_reasons:
             # Lazy import to avoid load-time dependency on uniprot utils.
-            from utils.uniprot import _collect_reasons_for_ids, _create_reasons_table
+            from genetics_gym.utils.uniprot import (
+                _collect_reasons_for_ids,
+                _create_reasons_table,
+            )
 
             problematic_ht = problematic_ht.cache()
             key_field = list(problematic_ht.key)[0]

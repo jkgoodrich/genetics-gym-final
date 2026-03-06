@@ -20,7 +20,7 @@ import hail as hl
 from gnomad.utils.vep import explode_by_vep_annotation, filter_vep_transcript_csqs
 from pyspark.sql.functions import explode, split
 
-from resources.constants import (
+from genetics_gym.resources.constants import (
     ENSEMBL_GENE_ID_FIELD,
     ENSEMBL_PROTEIN_ID_FIELD,
     ENSEMBL_TRANSCRIPT_ID_FIELD,
