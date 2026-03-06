@@ -1,5 +1,15 @@
 """Constants for processing missense scores."""
 
+VEP_VERSION = "105"
+"""The VEP version used for the annotated context table."""
+
+TEST_GENE_INTERVALS = {
+    "PCSK9": "chr1:55039447-55064852",
+    "BRCA1": "chr17:43044295-43170245",
+    "TP53": "chr17:7668402-7687538",
+}
+"""GRCh38 locus intervals for test genes."""
+
 ########################################################################################
 # Top-level fields
 ########################################################################################

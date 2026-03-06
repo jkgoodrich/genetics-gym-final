@@ -4,6 +4,7 @@ import logging
 from typing import Any, Callable, Dict, List, Optional
 
 import hail as hl
+from gnomad.resources.grch38.reference_data import vep_context
 
 from resources.constants import (
     AA_ALT_FIELD,
@@ -19,6 +20,7 @@ from resources.constants import (
     SIFT_SCORE_FIELD,
     UNIPROT_ID_FIELD,
     UNIPROT_ISOFORM_FIELD,
+    VEP_VERSION,
 )
 from resources.resources import (
     AM_AA_SUBSTITUTIONS_PATH,
@@ -35,7 +37,6 @@ from resources.resources import (
     PROTEINMPNN,
     RASP,
     REVEL_PATH,
-    VEP_ANNOTATED_CONTEXT,
     get_gencode_resource,
     get_uniprot_resource,
 )
@@ -204,7 +205,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "parse_func": parse_revel,
         },
         "polyphen": {
-            "path": VEP_ANNOTATED_CONTEXT.path,
+            "path": vep_context.versions[VEP_VERSION].path,
             "import_func": hl.read_table,
             "parse_func": parse_polyphen,
             "select_fields": [
@@ -236,7 +237,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "parse_func": parse_mpc,
         },
         "sift": {
-            "path": VEP_ANNOTATED_CONTEXT.path,
+            "path": vep_context.versions[VEP_VERSION].path,
             "import_func": hl.read_table,
             "parse_func": parse_sift,
             "select_fields": [

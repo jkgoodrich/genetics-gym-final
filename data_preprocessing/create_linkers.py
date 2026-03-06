@@ -4,24 +4,18 @@ import argparse
 import logging
 
 import hail as hl
+from gnomad.resources.grch38.reference_data import vep_context
 
+from resources.constants import TEST_GENE_INTERVALS, VEP_VERSION
 from resources.resources import (
-    BASE_CONTEXT_HT,
-    BASE_CONTEXT_RAW_HT,
-    COVERAGE_HT,
     GENCODE_VERSIONS,
-    METHYLATION_HT,
     MISSENSE_TRANSCRIPT_LINKER,
-    MUTATION_RATE_HT,
     UNIPROT_RELEASES,
-    VEP_ANNOTATED_CONTEXT,
     get_gencode_resource,
     get_uniprot_resource,
 )
 from utils.linkers import (
     GENCODE_TRANSLATIONS_COLNAMES,
-    build_base_context_ht,
-    build_base_context_raw_ht,
     build_gencode_cds_overlap_ht,
     build_missense_transcript_linker,
     convert_fasta_to_table,
@@ -52,26 +46,17 @@ def main(args):
     )
     overwrite = args.overwrite
 
-    if args.build_base_tables:
-        logger.info("Building base context raw table...")
-        ht = build_base_context_raw_ht(
-            VEP_ANNOTATED_CONTEXT.ht(),
-            COVERAGE_HT.ht(),
-            METHYLATION_HT.ht(),
-            MUTATION_RATE_HT.ht(),
-        )
-        ht = ht.checkpoint(BASE_CONTEXT_RAW_HT.path, overwrite=overwrite)
-        logger.info(f"base_context_raw: {ht.count()} rows")
-
-        logger.info("Building base context table...")
-        ht = build_base_context_ht(ht)
-        ht = ht.naive_coalesce(5000)
-        ht.write(BASE_CONTEXT_HT.path, overwrite=overwrite)
-
     if args.build_missense_linker:
         logger.info("Building missense transcript linker...")
-        ht = build_missense_transcript_linker(BASE_CONTEXT_RAW_HT.ht())
-        ht.write(MISSENSE_TRANSCRIPT_LINKER.path, overwrite=overwrite)
+        ht = vep_context.versions[VEP_VERSION].ht()
+        if args.test_gene:
+            gene_interval = TEST_GENE_INTERVALS[args.test_gene]
+            ht = hl.filter_intervals(
+                ht, [hl.parse_locus_interval(gene_interval, reference_genome="GRCh38")]
+            )
+            logger.info(f"Filtered context to {args.test_gene} ({gene_interval})")
+        ht = build_missense_transcript_linker(ht)
+        ht = ht.checkpoint(MISSENSE_TRANSCRIPT_LINKER.path, overwrite=overwrite)
         logger.info(f"Missense transcript linker: {ht.count()} rows")
 
     if args.extract_human_dat:
@@ -232,21 +217,19 @@ def get_parser():
         action="store_true",
     )
 
-    # Base context tables
     parser.add_argument(
-        "--build-base-tables",
-        help=(
-            "Build base context tables (everything_raw + everything) from the\n"
-            "VEP v105 annotated context. Annotates coverage, methylation, mutation\n"
-            "rate, and processes VEP consequences."
-        ),
-        action="store_true",
+        "--test-gene",
+        help="Filter VEP context to a test gene interval using filter_intervals.",
+        default=None,
+        choices=list(TEST_GENE_INTERVALS.keys()),
     )
+
+    # Missense transcript linker
     parser.add_argument(
         "--build-missense-linker",
         help=(
-            "Build missense variant × transcript linker from everything_raw.\n"
-            "Requires everything_raw.ht to exist (run --build-base-tables first)."
+            "Build missense variant × transcript linker directly from the\n"
+            "VEP v105 annotated context."
         ),
         action="store_true",
     )

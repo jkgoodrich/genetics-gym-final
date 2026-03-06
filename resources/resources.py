@@ -1,7 +1,6 @@
 """Resources for processing missense scores."""
 
-from gnomad.resources.grch38.reference_data import vep_context
-from gnomad.resources.resource_utils import ExpressionResource, TableResource
+from gnomad.resources.resource_utils import TableResource
 
 ########################################################################################
 # UniProt resource paths
@@ -161,32 +160,11 @@ def get_gencode_resource(version, key):
 
 
 ########################################################################################
-# Linker and base HT paths
+# Linker HT paths
 ########################################################################################
 
-BASE_CONTEXT_RAW_HT = TableResource("gs://missense-scoring/mutation/everything_raw.ht")
-BASE_CONTEXT_HT = TableResource("gs://missense-scoring/mutation/everything.ht")
-BASE = TableResource("gs://gnomad-julia/genetics_gym/linkers/vsm_base_em_gene.ht")
-KEYED_BASE = TableResource(
-    "gs://gnomad-tmp-4day/genetics_gym/linkers/vsm_base_em_gene_keyed.ht"
-)
-LINKER_PARTITIONS = ExpressionResource(
-    "gs://gnomad-julia/genetics_gym/linkers/vsm_base_em_gene_partitions.he"
-)
 MISSENSE_TRANSCRIPT_LINKER = TableResource(
     "gs://gnomad-julia/genetics_gym/linkers/missense_transcript_linker.ht"
-)
-
-# Input tables for base context builder.
-COVERAGE_HT = TableResource(
-    "gs://gcp-public-data--gnomad/release/4.0/coverage/exomes/"
-    "gnomad.exomes.v4.0.coverage.ht"
-)
-METHYLATION_HT = TableResource(
-    "gs://gcp-public-data--gnomad/resources/grch38/methylation_sites/methylation.ht"
-)
-MUTATION_RATE_HT = TableResource(
-    "gs://missense-scoring/mutation/gnomad.v4.0.mutation_rate.ht"
 )
 
 ########################################################################################
@@ -203,7 +181,6 @@ POPEVE_PATH = "gs://missense-scoring/popEVE_ukbb_20250312/*.csv"
 REVEL_PATH = "gs://missense-scoring/revel_with_transcript_ids"
 CPT_PATH = "gs://missense-scoring/cpt_all/*.csv.gz"
 PRIMATEAI3D_PATH = "gs://gnomad-julia/genetics_gym/resources/PrimateAI-3D.hg38.txt.gz"
-VEP_ANNOTATED_CONTEXT = vep_context.versions["105"]
 CADD_PATH = "gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz"
 GPN_MSA_PATH = "gs://missense-scoring/GPN-MSA/scores.tsv.bgz"
 AM_ISOFORMS_PATH = (

@@ -182,6 +182,7 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 
 ## Known Gotchas
 
+- **Use `hl.filter_intervals` instead of `ht.filter`** for locus-based subsetting — it prunes partitions and is orders of magnitude faster on large tables like the VEP context
 - **`VEP_ANNOTATED_CONTEXT`** is the correct resource name (old scripts used `CONTEXT_VEP_ANNOTATED`)
 - **GTF import** needs `force=True` (not block-gzipped)
 - **GENCODE FASTA** transcript IDs have version suffixes (`.4`) — strip with `.split("\\.")[0]`

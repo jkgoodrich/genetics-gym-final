@@ -9,19 +9,23 @@
    position, annotated with locus, ref nucleotide, and amino acid position.
 5. make_gencode_uniprot_map: Annotate GENCODE CDS table with UniProt matches.
 6. build_gencode_cds_overlap_ht: Build locus-level CDS overlap table from GTF.
+7. build_missense_transcript_linker: Build missense variant x transcript linker
+   from VEP-annotated context.
 """
 
 import logging
 from typing import List
 
 import hail as hl
-from gnomad.utils.constraint import (
-    annotate_mutation_type,
-    collapse_strand,
-    trimer_from_heptamer,
-)
-from gnomad.utils.vep import CSQ_CODING, process_consequences
+from gnomad.utils.vep import explode_by_vep_annotation, filter_vep_transcript_csqs
 from pyspark.sql.functions import explode, split
+
+from resources.constants import (
+    ENSEMBL_GENE_ID_FIELD,
+    ENSEMBL_PROTEIN_ID_FIELD,
+    ENSEMBL_TRANSCRIPT_ID_FIELD,
+    GENE_SYMBOL_FIELD,
+)
 
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",
@@ -58,6 +62,51 @@ GENCODE_TRANSLATIONS_COLNAMES = [
     "gene",
     "aalength",
 ]
+
+
+def build_missense_transcript_linker(ht):
+    """Build a missense variant × transcript linker from VEP-annotated context.
+
+    Filters transcript consequences to missense Ensembl transcripts using
+    ``filter_vep_transcript_csqs``, explodes by VEP annotation, and selects
+    gene/transcript annotations.
+
+    :param ht: VEP-annotated context Hail Table.
+    :return: Hail Table keyed by (locus, alleles, enst).
+    """
+    # Filter to autosomes + chrX (exclude chrY and non-standard contigs).
+    contigs = [f"chr{i}" for i in range(1, 23)] + ["chrX"]
+    intervals = [hl.parse_locus_interval(c, reference_genome="GRCh38") for c in contigs]
+    ht = hl.filter_intervals(ht, intervals)
+
+    # Filter TCs to missense + ENST, then explode.
+    ht = filter_vep_transcript_csqs(
+        ht,
+        synonymous=False,
+        canonical=False,
+        ensembl_only=True,
+        csqs=["missense_variant"],
+    )
+    ht = explode_by_vep_annotation(ht)
+
+    # Select gene/transcript annotations.
+    csqs = ht.transcript_consequences
+    ht = ht.select(
+        **{
+            ENSEMBL_GENE_ID_FIELD: csqs.gene_id,
+            ENSEMBL_TRANSCRIPT_ID_FIELD: csqs.transcript_id,
+            ENSEMBL_PROTEIN_ID_FIELD: csqs.protein_id,
+            GENE_SYMBOL_FIELD: csqs.gene_symbol,
+        },
+        mane_select=hl.is_defined(csqs.mane_select),
+        canonical=hl.is_defined(csqs.canonical),
+    )
+
+    # Key by (locus, alleles, enst) and deduplicate.
+    ht = ht.key_by("locus", "alleles", ENSEMBL_TRANSCRIPT_ID_FIELD)
+    ht = ht.distinct()
+
+    return ht
 
 
 def convert_fasta_to_table(
@@ -378,239 +427,3 @@ def build_gencode_cds_overlap_ht(ht):
     cds_ht = cds_ht.repartition(100)
 
     return cds_ht
-
-
-########################################################################################
-# Base context table and missense transcript linker
-########################################################################################
-
-
-def create_broadcast_dict(key, value=None):
-    """Create a broadcast join (local dictionary) from a Hail Table.
-
-    :param key: Key expression (or a keyed Table).
-    :param value: Value expression. If None, uses the row value of the Table.
-    :return: Hail DictExpression.
-    """
-    if isinstance(key, hl.Table):
-        key = key.key
-    ht = key._indices.source
-    if value is None:
-        value = ht.row_value
-    return hl.dict(ht.aggregate(hl.agg.collect((key, value)), _localize=False))
-
-
-def annotate_with_mu(ht, mutation_ht, mu_annotation="mu_snp"):
-    """Annotate SNP mutation rate for the input Table.
-
-    Uses a broadcast join to look up mutation rates. Expects that ``ht``
-    includes ``mutation_ht``'s key fields.
-
-    :param ht: Input Table to annotate.
-    :param mutation_ht: Mutation rate Table.
-    :param mu_annotation: Name of the mutation rate field in ``mutation_ht``.
-    :return: Table with mutation rate annotation added.
-    """
-    mu = create_broadcast_dict(mutation_ht, mutation_ht[mu_annotation]).get(
-        hl.struct(**{k: ht[k] for k in mutation_ht.key})
-    )
-    return ht.annotate(
-        **{mu_annotation: hl.case().when(hl.is_defined(mu), mu).or_error("Missing mu")}
-    )
-
-
-def convert_aa_three_to_one(ht):
-    """Convert 3-letter amino acid codes to 1-letter codes.
-
-    Maps ``aa_ref`` and ``aa_alt`` fields from 3-letter codes (e.g. "Ala")
-    to 1-letter codes (e.g. "A"). Unknown codes are left unchanged.
-
-    :param ht: Hail Table with ``aa_ref`` and ``aa_alt`` string fields.
-    :return: Table with converted amino acid codes.
-    """
-    aa_dict = {
-        "Ala": "A",
-        "Arg": "R",
-        "Asn": "N",
-        "Asp": "D",
-        "Cys": "C",
-        "Gln": "Q",
-        "Glu": "E",
-        "Gly": "G",
-        "His": "H",
-        "Ile": "I",
-        "Leu": "L",
-        "Lys": "K",
-        "Met": "M",
-        "Phe": "F",
-        "Pro": "P",
-        "Ser": "S",
-        "Thr": "T",
-        "Trp": "W",
-        "Tyr": "Y",
-        "Val": "V",
-        "Sec": "U",
-        "Pyl": "O",
-        "Asx": "B",
-        "Glx": "Z",
-        "Xaa": "X",
-        "Ter": "*",
-    }
-    aa_mapping = hl.dict(aa_dict)
-    return ht.annotate(
-        aa_ref=aa_mapping.get(ht.aa_ref, ht.aa_ref),
-        aa_alt=aa_mapping.get(ht.aa_alt, ht.aa_alt),
-    )
-
-
-def build_base_context_raw_ht(context_ht, cov_ht, meth_ht, mut_ht):
-    """Build the base context table from VEP-annotated context.
-
-    Filters to coding SNVs on autosomes + chrX, annotates coverage,
-    methylation level, mutation type, strand, and mutation rate, then
-    processes VEP consequences and filters to coding variants.
-
-    :param context_ht: VEP v105 annotated context Hail Table.
-    :param cov_ht: Coverage Hail Table (keyed by locus).
-    :param meth_ht: Methylation Hail Table (keyed by locus).
-    :param mut_ht: Mutation rate Hail Table.
-    :return: Hail Table (``everything_raw``) keyed by (locus, alleles).
-    """
-    # Filter to autosomes + chrX.
-    context_ht = context_ht.filter(
-        context_ht.locus.in_autosome() | (context_ht.locus.contig == "chrX")
-    )
-
-    # Annotate with coverage and methylation.
-    context_ht = context_ht.annotate(
-        coverage=cov_ht[context_ht.locus].median_approx,
-        meth_levels=meth_ht[context_ht.locus].methylation_level,
-    )
-
-    # Extract trimer context and ref/alt alleles.
-    context_ht = trimer_from_heptamer(context_ht)
-    context_ht = context_ht.annotate(
-        ref=context_ht.alleles[0], alt=context_ht.alleles[1]
-    )
-
-    # Filter to SNVs with valid 3-base context.
-    context_ht = context_ht.filter(
-        (hl.len(context_ht.ref) == 1)
-        & (hl.len(context_ht.alt) == 1)
-        & context_ht.context.matches("[ATCG]{3}")
-        & (hl.len(context_ht.context) == 3)
-    )
-
-    # Annotate mutation type and coalesce methylation.
-    context_ht = annotate_mutation_type(context_ht)
-    context_ht = context_ht.annotate(
-        methylation_level=hl.coalesce(context_ht.meth_levels, 0)
-    )
-
-    # Collapse strand.
-    context_ht = collapse_strand(context_ht)
-
-    # Transform methylation level (cpg-conditioned, different cutoffs for chrX).
-    methylation_expr = context_ht.methylation_level
-    methylation_cutoffs = hl.if_else(context_ht.locus.contig != "chrX", (5, 0), (3, 0))
-    context_ht = context_ht.annotate(
-        methylation_level=(
-            hl.case()
-            .when(context_ht.cpg & (methylation_expr > methylation_cutoffs[0]), 2)
-            .when(context_ht.cpg & (methylation_expr > methylation_cutoffs[1]), 1)
-            .default(0)
-        ),
-    )
-
-    # Annotate mutation rate.
-    context_ht = annotate_with_mu(context_ht, mut_ht)
-
-    # Process VEP consequences and filter to coding.
-    context_ht = process_consequences(context_ht)
-    context_ht = context_ht.filter(
-        hl.literal(CSQ_CODING).contains(context_ht.vep.worst_consequence_term)
-    )
-
-    return context_ht
-
-
-def build_base_context_ht(ht):
-    """Build the everything table from everything_raw.
-
-    Filters to MANE select + ENST coding transcripts, explodes to one row
-    per transcript, extracts UniProt isoform and amino acid info from HGVSp,
-    and converts amino acid codes from 3-letter to 1-letter.
-
-    :param ht: Hail Table from ``build_base_context_raw_ht``.
-    :return: Hail Table with one row per variant × transcript.
-    """
-    # Filter transcript consequences to MANE select + ENST + coding.
-    ht = ht.annotate(
-        tc_filtered=ht.vep.transcript_consequences.filter(
-            lambda x: hl.is_defined(x.mane_select)
-            & x.transcript_id.startswith("ENST")
-            & hl.literal(set(CSQ_CODING)).contains(x.most_severe_consequence)
-        )
-    )
-    ht = ht.explode(ht.tc_filtered)
-
-    # Extract UniProt isoform (first element of array, if present).
-    ht = ht.annotate(
-        uniprot=hl.or_missing(
-            hl.len(ht.tc_filtered.uniprot_isoform) > 0,
-            ht.tc_filtered.uniprot_isoform[0],
-        )
-    )
-
-    # Drop the full VEP annotation.
-    ht = ht.drop("vep")
-
-    # Parse HGVSp to extract amino acid ref, position, and alt.
-    pattern = r".*:p\.(\D+)(\d+)(\D+)"
-    array_match = ht.tc_filtered.hgvsp.first_match_in(pattern)
-    ht = ht.annotate(
-        aa_ref=array_match[0],
-        aa_pos=hl.int(array_match[1]),
-        aa_alt=array_match[2],
-    )
-
-    # Convert 3-letter amino acid codes to 1-letter.
-    ht = convert_aa_three_to_one(ht)
-
-    return ht
-
-
-def build_missense_transcript_linker(ht):
-    """Build a missense variant × transcript linker table.
-
-    Explodes VEP transcript consequences, filters to missense variants
-    with ENST transcripts, and selects gene/transcript annotations.
-
-    :param ht: Hail Table from ``build_base_context_raw_ht``
-        (or read from ``BASE_CONTEXT_RAW_HT``).
-    :return: Hail Table keyed by (locus, alleles, enst).
-    """
-    # Explode transcript consequences.
-    ht = ht.explode(ht.vep.transcript_consequences)
-
-    # Filter to missense variants with ENST transcripts.
-    ht = ht.filter(
-        ht.vep.transcript_consequences.most_severe_consequence == "missense_variant"
-    )
-    ht = ht.filter(ht.vep.transcript_consequences.transcript_id.startswith("ENST"))
-
-    # Select gene/transcript annotations.
-    ht = ht.select(
-        gene_symbol=ht.vep.transcript_consequences.gene_symbol,
-        enst=ht.vep.transcript_consequences.transcript_id,
-        ensp=ht.vep.transcript_consequences.protein_id,
-        ensg=ht.vep.transcript_consequences.gene_id,
-        mane_select=hl.is_defined(ht.vep.transcript_consequences.mane_select),
-        canonical=hl.is_defined(ht.vep.transcript_consequences.canonical),
-    )
-
-    # Key by (locus, alleles, enst) and deduplicate.
-    ht = ht.key_by("locus", "alleles", "enst")
-    ht = ht.distinct()
-
-    return ht
