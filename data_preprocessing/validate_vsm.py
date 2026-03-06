@@ -69,7 +69,8 @@ def main(args):
             log_func(ht, label)
 
 
-if __name__ == "__main__":
+def get_parser():
+    """Build the argument parser for validate_vsm."""
     parser = argparse.ArgumentParser(
         description="Validate imported missense variant scores.",
         formatter_class=argparse.RawTextHelpFormatter,
@@ -99,6 +100,9 @@ if __name__ == "__main__":
         ),
         action="store_true",
     )
+    return parser
 
-    args = parser.parse_args()
+
+if __name__ == "__main__":
+    args = get_parser().parse_args()
     main(args)

@@ -740,7 +740,7 @@ def _parse_uniprot_dat_entry(
     """
     Parse a single UniProt .dat file entry and return a list of dictionaries.
 
-    Each entry has fields like:
+    Each entry has fields like::
 
         - ID: entry name
         - AC: accession numbers (semicolon-separated)
@@ -1069,7 +1069,7 @@ def make_uniprot_isoform_mapping(
 
     Output table schema::
 
-        Row fields:
+        Row fields::
             'id': str
             'uniprot_id': str
             'dataset': str
@@ -1088,7 +1088,6 @@ def make_uniprot_isoform_mapping(
                 note, evidence, feature_id}> (only when parse_features=True)
 
         Key: []
-
 
     :param uniprot_file_path: The path to the UniProt XML or .dat file (local or distributed).
     :param tag_prefix: The prefix for the UniProt XML tags (e.g.,
@@ -1652,7 +1651,7 @@ def _get_uniprot_entry_status(acc: str) -> hl.Struct:
     """
     Get comprehensive status and history information for a UniProt entry.
 
-    This function queries multiple UniProt APIs to gather information about:
+    This function queries multiple UniProt APIs to gather information about::
 
         - Whether the entry is active or inactive (and why)
         - Merge/demerge history (if the entry was merged into another or split)
@@ -1890,7 +1889,7 @@ def _determine_matched_entries(
     Match entries between two UniProt releases based on a grouping field and matching field.
 
     This function identifies which entries from release1 have corresponding entries in
-    release2 (and vice versa) by:
+    release2 (and vice versa) by::
 
         1. Grouping entries by a common field (e.g., "entry_name", "uniprot_id", or
             "uniprot_isoform_id")

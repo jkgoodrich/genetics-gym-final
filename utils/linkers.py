@@ -211,7 +211,7 @@ def make_gencode_cds_table(
         COLNAMES_TRANSLATIONS columns (must have ``enst`` and ``sequence``).
     :param gencode_gtf_ht: Hail Table from ``hl.experimental.import_gtf``
         (must have ``interval``, ``feature``, ``transcript_id``, ``strand``).
-    :return: Hail Table with one row per transcript, including fields:
+    :return: Hail Table with one row per transcript, including fields::
         enst, sequence (protein), cds_sequence, cds_len, gtf_cds_pos,
         gtf_cds_len, strand, chrom, cds_len_mismatch, cds_len_not_div_by_3.
     """

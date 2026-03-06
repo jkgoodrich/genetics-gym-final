@@ -56,7 +56,8 @@ def main(args):
         logger.info(f"Finished importing {r}.\n")
 
 
-if __name__ == "__main__":
+def get_parser():
+    """Build the argument parser for import_vsm."""
     parser = argparse.ArgumentParser(
         description="Import missense variant scores into Hail Tables.",
         formatter_class=argparse.RawTextHelpFormatter,
@@ -77,6 +78,9 @@ if __name__ == "__main__":
         + "\n".join([f"- {key}" for key in get_scores_config().keys()]),
         default=None,
     )
+    return parser
 
-    args = parser.parse_args()
+
+if __name__ == "__main__":
+    args = get_parser().parse_args()
     main(args)

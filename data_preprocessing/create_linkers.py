@@ -167,7 +167,8 @@ def main(args):
         )
 
 
-if __name__ == "__main__":
+def get_parser():
+    """Build the argument parser for create_linkers."""
     parser = argparse.ArgumentParser(
         description="Create linker tables for Genetics Gym.",
         formatter_class=argparse.RawTextHelpFormatter,
@@ -252,6 +253,9 @@ if __name__ == "__main__":
         help="Path to a local copy of the TrEMBL DAT file (skips GCS download).",
         default=None,
     )
+    return parser
 
-    args = parser.parse_args()
+
+if __name__ == "__main__":
+    args = get_parser().parse_args()
     main(args)

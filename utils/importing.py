@@ -327,22 +327,21 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
     """
     Parse the ESM1b score.
 
-    Original file format (example filename: O75030_LLR.txt.bgz):
+    Original file format (example filename: O75030_LLR.txt.bgz)::
 
         aa_alt    aa_pos    aa_ref    esm_score    uniprot
         A         1         M         -7.342       O75030
         C         1         M         -8.368       O75030
         D         1         M         -7.976       O75030
 
-    Expected `ht` input format:
+    Expected `ht` input format::
 
         aa_alt    aa_pos    aa_ref    esm_score    uniprot
         A         1         M         -7.342       O75030
         C         1         M         -8.368       O75030
         D         1         M         -7.976       O75030
 
-    Output schema when run through `import_score` with `get_scores_config()["esm1b"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["esm1b"]`::
 
         Row fields:
             'aa_pos': int32
@@ -354,7 +353,6 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
             'esm1b': float64
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_isoform']
-
 
     .. note::
 
@@ -401,13 +399,12 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     format, all mapping information (UniprotID, TranscriptID, GeneID, Symbol) is
     embedded in the SNV file — no separate mapping file is needed.
 
-    Input file format:
+    Input file format::
 
         Chrom    Pos          Ref    Alt    UniprotID    Symbol    GeneID             TranscriptID       Ensembl_protein_position    Uniprot_position    AA_ref    AA_alt    MisFit_D    MisFit_S
         1        171635928    C      A      Q99972       MYOC      ENSG00000034971    ENST00000037502    504                         504                 M         I         0.32643     0.000533739
 
-    Output schema when run through `import_score` with `get_scores_config()["misfit"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["misfit"]`::
 
         Row fields:
             'aa_pos': int32
@@ -422,7 +419,6 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
             'MisFit_S': float64
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-
 
     .. note::
 
@@ -523,22 +519,21 @@ def parse_popeve(ht: hl.Table) -> hl.Table:
     """
     Parse the popEVE score.
 
-    Original file format (example filename: NP_001310535.1.csv):
+    Original file format (example filename: NP_001310535.1.csv)::
 
         mutant,gap frequency,popEVE,popped EVE,popped ESM-1v,EVE,ESM-1v
         M1A,0.751,-3.308,-2.907,-3.709,6.216,-3.254
         M1C,0.751,-3.473,-2.886,-4.06,6.078,-4.285
         M1D,0.751,-3.412,-2.896,-3.928,6.141,-3.826
 
-    Expected `ht` input format:
+    Expected `ht` input format::
 
         mutant    'gap frequency'    popEVE    'popped EVE'    'popped ESM-1v'    EVE      ESM-1v    filename
         M1A       0.751              -3.308    -2.907          -3.709             6.216    -3.254    gs://missense-scoring/popEVE_ukbb_20250312/NP_001310535.1.csv
         M1C       0.751              -3.473    -2.886          -4.06              6.078    -4.285    gs://missense-scoring/popEVE_ukbb_20250312/NP_001310535.1.csv
         M1D       0.751              -3.412    -2.896          -3.928             6.141    -3.826    gs://missense-scoring/popEVE_ukbb_20250312/NP_001310535.1.csv
 
-    Output schema when run through `import_score` with `get_scores_config()["popeve"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["popeve"]`::
 
         Row fields:
             'aa_pos': int32
@@ -552,7 +547,6 @@ def parse_popeve(ht: hl.Table) -> hl.Table:
             'popped_ESM_1v': float64
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt']
-
 
     .. note::
 
@@ -579,8 +573,7 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
     """
     Parse the RaSP score.
 
-    `ht` input schema:
-
+    `ht` input schema::
 
         Row fields:
             'uniprot': str
@@ -594,9 +587,7 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
 
         Key: ['uniprot', 'variant']
 
-
-    Output schema when run through `import_score` with `get_scores_config()["rasp"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["rasp"]`::
 
         Row fields:
             'aa_pos': int32
@@ -606,7 +597,6 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
             'rasp_score': float64
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-
 
     .. note::
 
@@ -640,22 +630,21 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
     """
     Parse the CPT score.
 
-    Original file format (example filename: TYRO_HUMAN.csv.gz):
+    Original file format (example filename: TYRO_HUMAN.csv.gz)::
 
         mutant,CPT1_score
         M1A,0.266730204583536
         M1R,0.2823860405594356
         M1N,0.4940127001804201
 
-    Expected `ht` input schema:
+    Expected `ht` input schema::
 
         mutant    CPT1_score            filename
         M1A       0.266730204583536     gs://missense-scoring/cpt_all/TYRO_HUMAN.csv.gz
         M1R       0.2823860405594356    gs://missense-scoring/cpt_all/TYRO_HUMAN.csv.gz
         M1N       0.4940127001804201    gs://missense-scoring/cpt_all/TYRO_HUMAN.csv.gz
 
-    Output schema when run through `import_score` with `get_scores_config()["cpt"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["cpt"]`::
 
         Row fields:
             'aa_pos': int32
@@ -665,7 +654,6 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
             'cpt1_score': float64
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_entry']
-
 
     .. note::
 
@@ -696,8 +684,7 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
     """
     Parse the ProteinMPNN score.
 
-    `ht` input schema:
-
+    `ht` input schema::
 
         Row fields:
             'AF_structure_name': str
@@ -711,9 +698,7 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
 
         Key: ['uniprot', 'aa_pos', 'aa_ref', 'aa_alt']
 
-
-    `af2_path` input schema:
-
+    `af2_path` input schema::
 
         Row fields:
             'uniprot_isoform': str
@@ -721,9 +706,7 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
 
         Key: ['uniprot_id']
 
-
-    Output schema when run through `import_score` with `get_scores_config()["proteinmpnn"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["proteinmpnn"]`::
 
         Row fields:
             'aa_pos': int32
@@ -733,7 +716,6 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
             'proteinmpnn_llr': float64
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-
 
     .. note::
 
@@ -761,15 +743,14 @@ def parse_revel(ht: hl.Table) -> hl.Table:
     """
     Parse the REVEL score.
 
-    Original file format:
+    Original file format::
 
         chr,hg19_pos,grch38_pos,ref,alt,aaref,aaalt,REVEL,Ensembl_transcriptid
         1,35142,35142,G,A,T,M,0.027,ENST00000417324
         1,35142,35142,G,C,T,R,0.035,ENST00000417324
         1,35142,35142,G,T,T,K,0.043,ENST00000417324
 
-    Output schema when run through `import_score` with `get_scores_config()["revel"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["revel"]`::
 
         Row fields:
             'locus': locus<GRCh38>
@@ -778,7 +759,6 @@ def parse_revel(ht: hl.Table) -> hl.Table:
             'revel': float64
 
         Key: ['locus', 'alleles', 'enst']
-
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the REVEL score.
@@ -805,21 +785,21 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
     """
     Parse the PrimateAI-3D score.
 
-    Full input file columns (tab-separated .txt.gz), 12 columns:
+    Full input file columns (tab-separated .txt.gz), 12 columns::
 
         chr, pos, non_flipped_ref, non_flipped_alt, gene_name,
         change_position_1based, ref_aa, alt_aa, score_PAI3D,
         percentile_PAI3D, refseq, prediction
 
     Where:
+
         - ``gene_name``: Ensembl canonical transcript ID (e.g. ``ENST00000335137.4``)
         - ``change_position_1based``: 1-based amino acid position
         - ``ref_aa`` / ``alt_aa``: reference / alternative amino acid
         - ``score_PAI3D``: pathogenicity score
         - ``percentile_PAI3D``: genome-wide percentile
 
-    Output schema when run through `import_score` with `get_scores_config()["pai3d"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["pai3d"]`::
 
         Row fields:
             'aa_pos': int32
@@ -830,7 +810,6 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
             'percentile_PAI3D': float64
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
-
 
     .. note::
 
@@ -876,8 +855,7 @@ def parse_polyphen(ht: hl.Table) -> hl.Table:
     """
     Parse the Polyphen score.
 
-    Output schema:
-
+    Output schema::
 
         Row fields:
             'locus': locus<GRCh38>
@@ -888,7 +866,6 @@ def parse_polyphen(ht: hl.Table) -> hl.Table:
             'polyphen_score': float64
 
         Key: ['locus', 'alleles', 'enst']
-
 
     .. note::
 
@@ -932,8 +909,7 @@ def parse_sift(ht: hl.Table) -> hl.Table:
     """
     Parse the SIFT score.
 
-    Output schema:
-
+    Output schema::
 
         Row fields:
             'locus': locus<GRCh38>
@@ -944,7 +920,6 @@ def parse_sift(ht: hl.Table) -> hl.Table:
             'sift_score': float64
 
         Key: ['locus', 'alleles', 'enst']
-
 
     .. note::
 
@@ -981,8 +956,7 @@ def parse_mpc(ht: hl.Table) -> hl.Table:
     """
     Parse the gnomAD v4.1.1 MPC Hail Table.
 
-    Output schema:
-
+    Output schema::
 
         Row fields:
             'locus': locus<GRCh38>
@@ -991,7 +965,6 @@ def parse_mpc(ht: hl.Table) -> hl.Table:
             'mpc': float64
 
         Key: ['locus', 'alleles', 'enst']
-
 
     The v4.1.1 MPC HT (gs://gcp-public-data--gnomad/papers/2026-rmc/) is keyed by
     (locus, alleles, transcript) and uses the field name 'transcript' instead of
@@ -1006,7 +979,7 @@ def parse_cadd(ht: hl.Table) -> hl.Table:
     """
     Parse the CADD score.
 
-    Original file format:
+    Original file format::
 
         ##CADD GRCh38-v1.7 (c) University of Washington, Hudson-Alpha Institute
         for Biotechnology and Berlin Institute of Health 2013-2023.
@@ -1067,21 +1040,20 @@ def parse_gpn_msa(ht: hl.Table) -> hl.Table:
     """
     Parse the GPN-MSA score.
 
-    Original file format:
+    Original file format::
 
         1    10065    C    A    -0.39
         1    10065    C    G    -2.76
         1    10065    C    T    -0.47
 
-    Expected `ht` input schema:
+    Expected `ht` input schema::
 
         f0    f1       f2    f3    f4
         1     10065    C     A     -0.39
         1     10065    C     G     -2.76
         1     10065    C     T     -0.47
 
-    Output schema when run through `import_score` with `get_scores_config()["gpn_msa"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["gpn_msa"]`::
 
         Row fields:
             'locus': locus<GRCh38>
@@ -1089,7 +1061,6 @@ def parse_gpn_msa(ht: hl.Table) -> hl.Table:
             'gpn_msa_score': float64
 
         Key: ['locus', 'alleles']
-
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the GPN-MSA score.
@@ -1107,7 +1078,7 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
     """
     Parse the AlphaMissense isoforms score.
 
-    Original file format:
+    Original file format::
 
         # Copyright 2023 DeepMind Technologies Limited
         #
@@ -1117,8 +1088,7 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
         ENST00000000442.11    M1R                0.3341              likely_benign
         ENST00000000442.11    M1N                0.5455              ambiguous
 
-    Output schema when run through `import_score` with `get_scores_config()["am_isos"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["am_isos"]`::
 
         Row fields:
             'aa_pos': int32
@@ -1129,7 +1099,6 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
             'enst_orig': str
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
-
 
     .. note::
 
@@ -1167,15 +1136,14 @@ def parse_am_canonical(ht: hl.Table) -> hl.Table:
     isoforms (216M variants). Contains no genomic coordinates; keyed by
     UniProt accession + amino-acid substitution.
 
-    Original file format (tab-separated, comment lines start with '#'):
+    Original file format (tab-separated, comment lines start with '#')::
 
         uniprot_id    protein_variant    am_pathogenicity    am_class
         A0A087X1C5    A2C                0.5495              ambiguous
         A0A087X1C5    A2D                0.6221              ambiguous
         A0A087X1C5    A2E                0.4088              likely_benign
 
-    Output schema when run through `import_score` with `get_scores_config()["am_canonical"]`:
-
+    Output schema when run through `import_score` with `get_scores_config()["am_canonical"]`::
 
         Row fields:
             'aa_pos': int32
@@ -1186,7 +1154,6 @@ def parse_am_canonical(ht: hl.Table) -> hl.Table:
             'consequence': str
 
         Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
-
 
     .. note::
 

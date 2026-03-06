@@ -71,6 +71,8 @@ hailctl dataproc submit jg3 \
 
 ## CLI Entry Points
 
+Each CLI script exposes a `get_parser()` function for its argparse parser. `sphinx-argparse` auto-documents these in the Sphinx HTML docs.
+
 ### data_preprocessing/import_vsm.py
 ```
 --resources <name> [<name> ...]   # Scores to import
@@ -188,6 +190,7 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 - **`ht.get()` doesn't exist on Hail Tables** — use `field in ht.row` to check field existence
 - **Absolute script path** required for `hailctl dataproc submit` due to zip step changing cwd
 - **sprot/trembl schema mismatch** for 2021_04: `protein_existence` (int32 vs str) and `features.start/end` (int32 vs str). Always `.select()` only needed fields before `.union()`
+- **Docstring literal blocks** — use `::` (not `:`) before indented blocks in docstrings, otherwise Sphinx collapses whitespace. Example: `Output schema::` not `Output schema:`
 
 ## Code Style & Pre-commit
 
@@ -198,6 +201,8 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 - **end-of-file-fixer**, **trailing-whitespace**, **check-yaml**
 
 Run `pre-commit run --all-files` to check. Hooks run automatically on `git commit`.
+
+Build docs: `cd docs && ./build.sh` — generates API reference for `data_preprocessing/`, `utils/`, and `resources/` into `docs/html/`.
 
 ## Dependencies
 

@@ -23,7 +23,8 @@ def main(args):
     logger.info("map_vsm.py is a placeholder — join logic not yet implemented.")
 
 
-if __name__ == "__main__":
+def get_parser():
+    """Build the argument parser for map_vsm."""
     parser = argparse.ArgumentParser(
         description="Join imported VSM tables with linker tables.",
         formatter_class=argparse.RawTextHelpFormatter,
@@ -37,6 +38,9 @@ if __name__ == "__main__":
         help="Scores to map.",
         default=None,
     )
+    return parser
 
-    args = parser.parse_args()
+
+if __name__ == "__main__":
+    args = get_parser().parse_args()
     main(args)

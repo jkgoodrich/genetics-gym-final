@@ -16,7 +16,7 @@ sys.path.insert(0, REPOSITORY_ROOT_PATH)
 DOCS_DIRECTORY = os.path.join(REPOSITORY_ROOT_PATH, "docs")
 
 # Packages to document (relative to project root).
-ROOT_PACKAGES = ["utils", "resources"]
+ROOT_PACKAGES = ["data_preprocessing", "utils", "resources"]
 
 EXCLUDE_PACKAGES = ["__pycache__"]
 
@@ -64,6 +64,16 @@ MODULE_DOC_TEMPLATE = """{title}
 .. automodule:: {module_name}
 """
 
+CLI_ARGPARSE_TEMPLATE = """
+Command-line Arguments
+----------------------
+
+.. argparse::
+    :module: {module_name}
+    :func: get_parser
+    :prog: {prog_name}
+"""
+
 
 def write_module_doc(module_name):
     """Write API reference documentation file for a module."""
@@ -74,6 +84,13 @@ def write_module_doc(module_name):
         title=format_title(module_name),
         module_doc=module.__doc__ or "",
     )
+
+    if hasattr(module, "get_parser"):
+        prog_name = module_name.rsplit(".", 1)[-1] + ".py"
+        doc += CLI_ARGPARSE_TEMPLATE.format(
+            module_name=module_name,
+            prog_name=prog_name,
+        )
 
     doc_path = module_doc_path(module)
     write_file(doc_path, doc)
