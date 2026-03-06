@@ -11,15 +11,29 @@ Key repos:
 
 ## Project Structure
 
-| Path | Purpose |
-|------|---------|
-| `resources/constants.py` | Field name constants (`UNIPROT_ID_FIELD`, `AA_POS_FIELD`, etc.) and score config groups |
-| `resources/resources.py` | GCS path definitions using `TableResource`; `UNIPROT_MAPPING_RESOURCES` dict |
-| `resources/paths.py` | Output write paths (`WRITE_VSM_TABLES_PATH`, `FORMATTED_VSM_HT_PATHS`) |
-| `resources/functions.py` | `locus_alleles_to_chr_pos_ref_alt()` helper |
-| `data_preprocessing/import_scores.py` | **Canonical entry point** — unified import pipeline for all scores |
-| `data_preprocessing/VSMs/1_import_each_VSM_to_ht/` | Legacy per-score import scripts (kept for reference) |
-| `data_preprocessing/linkers/` | Scripts to build GENCODE and UniProt linker tables |
+```
+genetics-gym-final/
+├── resources/                    # Configuration and paths (unchanged)
+│   ├── constants.py              # Field name constants, score config groups
+│   ├── resources.py              # GCS path definitions using TableResource
+│   ├── paths.py                  # Output write paths
+│   └── functions.py              # locus_alleles_to_chr_pos_ref_alt() helper
+├── utils/                        # Shared utility modules
+│   ├── __init__.py
+│   ├── importing.py              # import_score(), 16 parse_*() functions, get_scores_config()
+│   ├── validation.py             # validate_*(), log_*() functions, validator registries
+│   ├── linkers.py                # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
+│   └── uniprot.py                # UniProt XML/DAT parsing, API queries, isoform mapping
+├── import_vsm.py                 # CLI: import raw scores → checkpoint HTs
+├── validate_vsm.py               # CLI: validate imported scores (UniProt mapping checks)
+├── create_linkers.py             # CLI: build GENCODE + UniProt linker tables
+├── map_vsm.py                    # CLI: join VSM tables with linkers (placeholder)
+├── score_methods.md              # Score documentation
+└── data_preprocessing/           # LEGACY (kept for reference, not used)
+    ├── import_scores.py          # Original monolith (2579 lines)
+    ├── linkers/                  # Original linker scripts
+    └── VSMs/                     # Original per-score import scripts
+```
 
 ## Dataproc Submission
 
@@ -32,31 +46,68 @@ export PATH="/Users/jgoodric/google-cloud-sdk/bin:/usr/bin:/usr/local/bin:$PATH"
 source /Users/jgoodric/miniconda3/etc/profile.d/conda.sh && conda activate hail
 
 rm -f /tmp/pyfiles.zip
-# Run from genetics-gym-final root:
-zip -r /tmp/pyfiles.zip resources/ -x '*.pyc' '*__pycache__*'
-# Zip linkers/ from data_preprocessing/ so it's importable as 'linkers.*':
-cd /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing
-zip -r /tmp/pyfiles.zip linkers/ -x '*.pyc' '*__pycache__*'
+# Run from genetics-gym-final root — zip resources/ and utils/ together:
+cd /Users/jgoodric/PycharmProjects/genetics-gym-final
+zip -r /tmp/pyfiles.zip resources/ utils/ -x '*.pyc' '*__pycache__*'
 cd /Users/jgoodric/PycharmProjects/gnomad_methods
 zip -r /tmp/pyfiles.zip gnomad/ -x '*.pyc' '*__pycache__*' '*.DS_Store'
 
-# Use absolute path for script (cwd is now gnomad_methods):
+# Import example (use absolute path for script):
 hailctl dataproc submit jg3 \
-  /Users/jgoodric/PycharmProjects/genetics-gym-final/data_preprocessing/import_scores.py \
+  /Users/jgoodric/PycharmProjects/genetics-gym-final/import_vsm.py \
   --pyfiles /tmp/pyfiles.zip -- --resources esm1b --overwrite
+
+# Validate example:
+hailctl dataproc submit jg3 \
+  /Users/jgoodric/PycharmProjects/genetics-gym-final/validate_vsm.py \
+  --pyfiles /tmp/pyfiles.zip -- --resources esm1b --query-reasons
+
+# Create linkers example:
+hailctl dataproc submit jg3 \
+  /Users/jgoodric/PycharmProjects/genetics-gym-final/create_linkers.py \
+  --pyfiles /tmp/pyfiles.zip -- --build-gencode-v44-cds --overwrite
 ```
 
-## import_scores.py Pipeline
+## CLI Entry Points
 
-The `import_score()` function runs these steps in order:
+### import_vsm.py
+```
+--resources <name> [<name> ...]   # Scores to import
+--all-resources                    # Import all scores
+--overwrite                        # Overwrite existing output
+```
+
+### validate_vsm.py
+```
+--resources <name> [<name> ...]   # Scores to validate
+--all-resources                    # Validate all scores
+--query-reasons                    # Query UniProt API for mismatch explanations
+--overwrite                        # Overwrite validation output
+```
+
+### create_linkers.py
+```
+--build-gencode-tables             # Build GENCODE CDS/transcripts/translations/positions
+--gencode-version v39              # GENCODE version (default: v39)
+--build-uniprot-map                # Build GENCODE-UniProt map
+--build-gencode-v44-cds            # Build GENCODE v44 CDS overlap table (for CADD)
+--build-uniprot-isoform-map        # Build UniProt isoform mapping from XML/DAT
+--release 2021_04                  # UniProt release
+--join-uniprot-mappings            # Join two UniProt releases
+--release2 2025_10                 # Second release (for joining)
+--extract-human-dat                # Extract human entries from TrEMBL DAT
+--overwrite
+```
+
+## import_score() Pipeline
+
+The `import_score()` function in `utils/importing.py` runs these steps in order:
 1. `hl.import_table()` with `import_args`
 2. `parse_func(ht)` — constructs `locus`/`alleles`, resolves identifiers, adds new fields
 3. `rename_fields` — applied after parse
 4. `repartition(n_partitions)`
 5. `key_by("locus", "alleles")`
 6. `select(select_fields)` — key fields are auto-preserved
-
-**Key CLI flags:** `--scores <name>`, `--overwrite`
 
 ### Score-Specific Notes
 
@@ -77,6 +128,7 @@ gs://gnomad-julia/genetics_gym/              # project root
 
 # Output tables
 gs://gnomad-julia/genetics_gym/vsm_tables/   # WRITE_VSM_TABLES_PATH
+gs://gnomad-julia/genetics_gym/imported_vsm/ # checkpoint HTs from import_vsm.py
 
 # Linker tables (completed)
 gs://gnomad-julia/genetics_gym/linkers/gencode_v39_positions.ht          # 125M rows
@@ -120,6 +172,7 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 - **FASTA `wholetext=True`** produces 1 partition — always `repartition(100)` after loading
 - **`ht.get()` doesn't exist on Hail Tables** — use `field in ht.row` to check field existence
 - **Absolute script path** required for `hailctl dataproc submit` due to zip step changing cwd
+- **sprot/trembl schema mismatch** for 2021_04: `protein_existence` (int32 vs str) and `features.start/end` (int32 vs str). Always `.select()` only needed fields before `.union()`
 
 ## Dependencies
 
