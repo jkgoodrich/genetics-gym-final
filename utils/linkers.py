@@ -15,6 +15,12 @@ import logging
 from typing import List
 
 import hail as hl
+from gnomad.utils.constraint import (
+    annotate_mutation_type,
+    collapse_strand,
+    trimer_from_heptamer,
+)
+from gnomad.utils.vep import CSQ_CODING, process_consequences
 from pyspark.sql.functions import explode, split
 
 from resources.resources import (
@@ -35,7 +41,6 @@ from resources.resources import (
     GENCODE_V39_CDS_OVERLAP,
     GENCODE_V44_CDS_OVERLAP,
     GENCODE_V44_GTF_PATH,
-    UNIPROT_MAPPING_RESOURCES,
 )
 
 logging.basicConfig(
@@ -285,7 +290,7 @@ def make_gencode_cds_table(
 
 
 def explode_gencode_positions(
-    cds_ht: hl.Table,
+    ht: hl.Table,
     reference_genome: str = "GRCh38",
 ) -> hl.Table:
     """
@@ -296,89 +301,66 @@ def explode_gencode_positions(
     (handling strand orientation) and explodes to produce one row per
     nucleotide position with locus, ref allele, and amino acid position.
 
-    :param cds_ht: Hail Table from ``make_gencode_cds_table``.
+    :param ht: Hail Table from ``make_gencode_cds_table``.
     :param reference_genome: Reference genome name (default "GRCh38").
     :return: Hail Table with one row per CDS nucleotide position, including
         fields: locus, ref, aapos, plus all fields from the input table.
     """
     # Build ref sequence and amino acid position arrays, respecting strand.
-    aapos_expr = hl.flatten(hl.repeat(hl.range(hl.int(cds_ht.cds_len / 3)), 3))
-    cds_ht = cds_ht.annotate(
+    aapos_expr = hl.flatten(hl.repeat(hl.range(hl.int(ht.cds_len / 3)), 3))
+    ht = ht.annotate(
         ref=hl.if_else(
-            cds_ht.strand == "+",
-            cds_ht.cds_sequence,
-            hl.expr.functions.reverse_complement(cds_ht.cds_sequence, rna=False),
+            ht.strand == "+",
+            ht.cds_sequence,
+            hl.expr.functions.reverse_complement(ht.cds_sequence, rna=False),
         ),
         aapos=hl.if_else(
-            cds_ht.strand == "+",
+            ht.strand == "+",
             hl.sorted(aapos_expr),
             hl.sorted(aapos_expr, reverse=True),
         ),
     )
 
     # Zip positions with ref nucleotides and amino acid positions, then explode.
-    ht = cds_ht.transmute(
+    exploded = ht.transmute(
         positions=hl.map(
             lambda gp, r, ap: hl.struct(
-                locus=hl.locus(cds_ht.chrom, gp, reference_genome=reference_genome),
+                locus=hl.locus(ht.chrom, gp, reference_genome=reference_genome),
                 ref=r,
                 aapos=ap,
             ),
-            cds_ht.gtf_cds_pos,
-            hl.range(hl.len(cds_ht.ref)).map(lambda i: cds_ht.ref[i]),
-            cds_ht.aapos,
+            ht.gtf_cds_pos,
+            hl.range(hl.len(ht.ref)).map(lambda i: ht.ref[i]),
+            ht.aapos,
         )
     ).explode("positions")
 
-    return ht.transmute(**ht.positions)
+    return exploded.transmute(**exploded.positions)
 
 
-def make_gencode_uniprot_map(cds_ht: hl.Table) -> hl.Table:
+def make_gencode_uniprot_map(cds_ht, uniprot_ht):
+    """Annotate GENCODE CDS table with UniProt sequence matches.
+
+    Groups the UniProt table by protein sequence and annotates each GENCODE
+    transcript with the list of matching UniProt entries.
+
+    :param cds_ht: GENCODE CDS Hail Table, keyed by enst.
+    :param uniprot_ht: Combined UniProt Hail Table with fields: ``sequence``,
+        ``uniprot_id``, ``entry_name``, ``uniprot_isoform_id``,
+        ``isoform_canonical``, ``ensembl_enst_id``, ``release``, ``db``.
+    :return: Hail Table with added ``uniprot_matches`` field.
     """
-    Annotate GENCODE CDS table with UniProt sequence matches across all releases.
-
-    Unions all UniProt HTs (sprot + trembl across all releases), groups by protein
-    sequence, and annotates each GENCODE transcript with the list of matching
-    UniProt entries.
-
-    :param cds_ht: GENCODE CDS Hail Table (gencode_v39_cds.ht), keyed by enst.
-    :return: Hail Table with added ``uniprot_matches`` field
-        (array<struct{release, db, uniprot_id, entry_name, uniprot_isoform_id,
-        isoform_canonical, ensembl_enst_id}>).
-    """
-    # Load and union all UniProt HTs, tagging each row with release and db.
-    parts = []
-    for release, dbs in UNIPROT_MAPPING_RESOURCES.items():
-        for db, resource in dbs.items():
-            logger.info(f"Loading UniProt HT: {release}/{db} from {resource.path}")
-            ht = resource.ht()
-            ht = ht.select(
-                "sequence",
-                "uniprot_id",
-                "entry_name",
-                "uniprot_isoform_id",
-                "isoform_canonical",
-                "ensembl_enst_id",
-            )
-            ht = ht.annotate(release=release, db=db)
-            ht = ht.key_by()
-            parts.append(ht)
-
-    combined = parts[0]
-    for part in parts[1:]:
-        combined = combined.union(part)
-
     # Group by sequence → collect all matching UniProt entries per sequence.
-    matches_ht = combined.group_by("sequence").aggregate(
+    matches_ht = uniprot_ht.group_by("sequence").aggregate(
         uniprot_matches=hl.agg.collect(
             hl.struct(
-                release=combined.release,
-                db=combined.db,
-                uniprot_id=combined.uniprot_id,
-                entry_name=combined.entry_name,
-                uniprot_isoform_id=combined.uniprot_isoform_id,
-                isoform_canonical=combined.isoform_canonical,
-                ensembl_enst_id=combined.ensembl_enst_id,
+                release=uniprot_ht.release,
+                db=uniprot_ht.db,
+                uniprot_id=uniprot_ht.uniprot_id,
+                entry_name=uniprot_ht.entry_name,
+                uniprot_isoform_id=uniprot_ht.uniprot_isoform_id,
+                isoform_canonical=uniprot_ht.isoform_canonical,
+                ensembl_enst_id=uniprot_ht.ensembl_enst_id,
             )
         )
     )
@@ -391,45 +373,30 @@ def make_gencode_uniprot_map(cds_ht: hl.Table) -> hl.Table:
     return cds_ht
 
 
-def build_gencode_cds_overlap_ht(
-    gencode_gtf_path: str,
-    output_path: str,
-    overwrite: bool = False,
-) -> hl.Table:
-    """
-    Build a locus-level table of CDS-overlapping transcripts from a GENCODE GTF.
+def build_gencode_cds_overlap_ht(ht):
+    """Build a locus-level table of CDS-overlapping transcripts from a GENCODE GTF.
 
     For each locus that falls within a CDS exon, collects the set of overlapping
     transcripts with gene identifiers. The result is keyed by locus with an array
     of structs containing enst, ensg, and gene_symbol.
 
-    :param gencode_gtf_path: Path to the GENCODE GTF file.
-    :param output_path: GCS path to write the output Hail Table.
-    :param overwrite: Whether to overwrite an existing table at output_path.
+    :param ht: GENCODE GTF Hail Table (from ``hl.experimental.import_gtf``).
     :return: A Hail Table keyed by locus with a ``cds_transcripts`` field.
     """
-    logger.info(f"Importing GTF from {gencode_gtf_path}...")
-    gtf_ht = hl.experimental.import_gtf(
-        gencode_gtf_path,
-        reference_genome="GRCh38",
-        skip_invalid_contigs=True,
-        force=True,
-    )
-
     # Filter to CDS features only.
-    gtf_ht = gtf_ht.filter(gtf_ht.feature == "CDS")
+    ht = ht.filter(ht.feature == "CDS")
 
     # Strip version suffixes from transcript_id and gene_id.
-    gtf_ht = gtf_ht.annotate(
-        transcript_id=gtf_ht.transcript_id.split("\\.")[0],
-        gene_id=gtf_ht.gene_id.split("\\.")[0],
-        chrom=gtf_ht.interval.start.contig,
+    ht = ht.annotate(
+        transcript_id=ht.transcript_id.split("\\.")[0],
+        gene_id=ht.gene_id.split("\\.")[0],
+        chrom=ht.interval.start.contig,
     )
 
     # Group by (transcript, gene, chrom) and collect CDS intervals.
-    transcript_ht = gtf_ht.group_by("transcript_id", "gene_id", "chrom").aggregate(
-        intervals=hl.agg.collect(gtf_ht.interval),
-        gene_name=hl.agg.take(gtf_ht.gene_name, 1)[0],
+    transcript_ht = ht.group_by("transcript_id", "gene_id", "chrom").aggregate(
+        intervals=hl.agg.collect(ht.interval),
+        gene_name=hl.agg.take(ht.gene_name, 1)[0],
     )
     logger.info("Grouped CDS intervals by transcript.")
 
@@ -458,8 +425,240 @@ def build_gencode_cds_overlap_ht(
     cds_ht = cds_ht.key_by("locus")
     cds_ht = cds_ht.repartition(100)
 
-    logger.info(f"Writing CDS overlap table to {output_path}...")
-    cds_ht = cds_ht.checkpoint(output_path, overwrite=overwrite)
-    logger.info(f"Done. {cds_ht.count()} loci with CDS overlap.")
-
     return cds_ht
+
+
+########################################################################################
+# Base context table and missense transcript linker
+########################################################################################
+
+
+def create_broadcast_dict(key, value=None):
+    """Create a broadcast join (local dictionary) from a Hail Table.
+
+    :param key: Key expression (or a keyed Table).
+    :param value: Value expression. If None, uses the row value of the Table.
+    :return: Hail DictExpression.
+    """
+    if isinstance(key, hl.Table):
+        key = key.key
+    ht = key._indices.source
+    if value is None:
+        value = ht.row_value
+    return hl.dict(ht.aggregate(hl.agg.collect((key, value)), _localize=False))
+
+
+def annotate_with_mu(ht, mutation_ht, mu_annotation="mu_snp"):
+    """Annotate SNP mutation rate for the input Table.
+
+    Uses a broadcast join to look up mutation rates. Expects that ``ht``
+    includes ``mutation_ht``'s key fields.
+
+    :param ht: Input Table to annotate.
+    :param mutation_ht: Mutation rate Table.
+    :param mu_annotation: Name of the mutation rate field in ``mutation_ht``.
+    :return: Table with mutation rate annotation added.
+    """
+    mu = create_broadcast_dict(mutation_ht, mutation_ht[mu_annotation]).get(
+        hl.struct(**{k: ht[k] for k in mutation_ht.key})
+    )
+    return ht.annotate(
+        **{mu_annotation: hl.case().when(hl.is_defined(mu), mu).or_error("Missing mu")}
+    )
+
+
+def convert_aa_three_to_one(ht):
+    """Convert 3-letter amino acid codes to 1-letter codes.
+
+    Maps ``aa_ref`` and ``aa_alt`` fields from 3-letter codes (e.g. "Ala")
+    to 1-letter codes (e.g. "A"). Unknown codes are left unchanged.
+
+    :param ht: Hail Table with ``aa_ref`` and ``aa_alt`` string fields.
+    :return: Table with converted amino acid codes.
+    """
+    aa_dict = {
+        "Ala": "A",
+        "Arg": "R",
+        "Asn": "N",
+        "Asp": "D",
+        "Cys": "C",
+        "Gln": "Q",
+        "Glu": "E",
+        "Gly": "G",
+        "His": "H",
+        "Ile": "I",
+        "Leu": "L",
+        "Lys": "K",
+        "Met": "M",
+        "Phe": "F",
+        "Pro": "P",
+        "Ser": "S",
+        "Thr": "T",
+        "Trp": "W",
+        "Tyr": "Y",
+        "Val": "V",
+        "Sec": "U",
+        "Pyl": "O",
+        "Asx": "B",
+        "Glx": "Z",
+        "Xaa": "X",
+        "Ter": "*",
+    }
+    aa_mapping = hl.dict(aa_dict)
+    return ht.annotate(
+        aa_ref=aa_mapping.get(ht.aa_ref, ht.aa_ref),
+        aa_alt=aa_mapping.get(ht.aa_alt, ht.aa_alt),
+    )
+
+
+def build_everything_raw_ht(context_ht, cov_ht, meth_ht, mut_ht):
+    """Build the base context table from VEP-annotated context.
+
+    Filters to coding SNVs on autosomes + chrX, annotates coverage,
+    methylation level, mutation type, strand, and mutation rate, then
+    processes VEP consequences and filters to coding variants.
+
+    :param context_ht: VEP v105 annotated context Hail Table.
+    :param cov_ht: Coverage Hail Table (keyed by locus).
+    :param meth_ht: Methylation Hail Table (keyed by locus).
+    :param mut_ht: Mutation rate Hail Table.
+    :return: Hail Table (``everything_raw``) keyed by (locus, alleles).
+    """
+    # Filter to autosomes + chrX.
+    context_ht = context_ht.filter(
+        context_ht.locus.in_autosome() | (context_ht.locus.contig == "chrX")
+    )
+
+    # Annotate with coverage and methylation.
+    context_ht = context_ht.annotate(
+        coverage=cov_ht[context_ht.locus].median_approx,
+        meth_levels=meth_ht[context_ht.locus].methylation_level,
+    )
+
+    # Extract trimer context and ref/alt alleles.
+    context_ht = trimer_from_heptamer(context_ht)
+    context_ht = context_ht.annotate(
+        ref=context_ht.alleles[0], alt=context_ht.alleles[1]
+    )
+
+    # Filter to SNVs with valid 3-base context.
+    context_ht = context_ht.filter(
+        (hl.len(context_ht.ref) == 1)
+        & (hl.len(context_ht.alt) == 1)
+        & context_ht.context.matches("[ATCG]{3}")
+        & (hl.len(context_ht.context) == 3)
+    )
+
+    # Annotate mutation type and coalesce methylation.
+    context_ht = annotate_mutation_type(context_ht)
+    context_ht = context_ht.annotate(
+        methylation_level=hl.coalesce(context_ht.meth_levels, 0)
+    )
+
+    # Collapse strand.
+    context_ht = collapse_strand(context_ht)
+
+    # Transform methylation level (cpg-conditioned, different cutoffs for chrX).
+    methylation_expr = context_ht.methylation_level
+    methylation_cutoffs = hl.if_else(context_ht.locus.contig != "chrX", (5, 0), (3, 0))
+    context_ht = context_ht.annotate(
+        methylation_level=(
+            hl.case()
+            .when(context_ht.cpg & (methylation_expr > methylation_cutoffs[0]), 2)
+            .when(context_ht.cpg & (methylation_expr > methylation_cutoffs[1]), 1)
+            .default(0)
+        ),
+    )
+
+    # Annotate mutation rate.
+    context_ht = annotate_with_mu(context_ht, mut_ht)
+
+    # Process VEP consequences and filter to coding.
+    context_ht = process_consequences(context_ht)
+    context_ht = context_ht.filter(
+        hl.literal(CSQ_CODING).contains(context_ht.vep.worst_consequence_term)
+    )
+
+    return context_ht
+
+
+def build_everything_ht(ht):
+    """Build the everything table from everything_raw.
+
+    Filters to MANE select + ENST coding transcripts, explodes to one row
+    per transcript, extracts UniProt isoform and amino acid info from HGVSp,
+    and converts amino acid codes from 3-letter to 1-letter.
+
+    :param ht: Hail Table from ``build_everything_raw_ht``.
+    :return: Hail Table with one row per variant × transcript.
+    """
+    # Filter transcript consequences to MANE select + ENST + coding.
+    ht = ht.annotate(
+        tc_filtered=ht.vep.transcript_consequences.filter(
+            lambda x: hl.is_defined(x.mane_select)
+            & x.transcript_id.startswith("ENST")
+            & hl.literal(set(CSQ_CODING)).contains(x.most_severe_consequence)
+        )
+    )
+    ht = ht.explode(ht.tc_filtered)
+
+    # Extract UniProt isoform (first element of array, if present).
+    ht = ht.annotate(
+        uniprot=hl.or_missing(
+            hl.len(ht.tc_filtered.uniprot_isoform) > 0,
+            ht.tc_filtered.uniprot_isoform[0],
+        )
+    )
+
+    # Drop the full VEP annotation.
+    ht = ht.drop("vep")
+
+    # Parse HGVSp to extract amino acid ref, position, and alt.
+    pattern = r".*:p\.(\D+)(\d+)(\D+)"
+    array_match = ht.tc_filtered.hgvsp.first_match_in(pattern)
+    ht = ht.annotate(
+        aa_ref=array_match[0],
+        aa_pos=hl.int(array_match[1]),
+        aa_alt=array_match[2],
+    )
+
+    # Convert 3-letter amino acid codes to 1-letter.
+    ht = convert_aa_three_to_one(ht)
+
+    return ht
+
+
+def build_missense_transcript_linker(ht):
+    """Build a missense variant × transcript linker table.
+
+    Explodes VEP transcript consequences, filters to missense variants
+    with ENST transcripts, and selects gene/transcript annotations.
+
+    :param ht: Hail Table from ``build_everything_raw_ht``
+        (or read from ``EVERYTHING_RAW``).
+    :return: Hail Table keyed by (locus, alleles, enst).
+    """
+    # Explode transcript consequences.
+    ht = ht.explode(ht.vep.transcript_consequences)
+
+    # Filter to missense variants with ENST transcripts.
+    ht = ht.filter(
+        ht.vep.transcript_consequences.most_severe_consequence == "missense_variant"
+    )
+    ht = ht.filter(ht.vep.transcript_consequences.transcript_id.startswith("ENST"))
+
+    # Select gene/transcript annotations.
+    ht = ht.select(
+        gene_symbol=ht.vep.transcript_consequences.gene_symbol,
+        enst=ht.vep.transcript_consequences.transcript_id,
+        ensp=ht.vep.transcript_consequences.protein_id,
+        ensg=ht.vep.transcript_consequences.gene_id,
+        mane_select=hl.is_defined(ht.vep.transcript_consequences.mane_select),
+        canonical=hl.is_defined(ht.vep.transcript_consequences.canonical),
+    )
+
+    # Key by (locus, alleles, enst) and deduplicate.
+    ht = ht.key_by("locus", "alleles", "enst")
+    ht = ht.distinct()
+
+    return ht

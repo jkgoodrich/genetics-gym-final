@@ -199,6 +199,16 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 - **pydocstyle** (`--convention=pep257`) — all public modules, packages, functions, and classes need docstrings
 - **end-of-file-fixer**, **trailing-whitespace**, **check-yaml**
 
+No lazy imports — always use top-level imports unless needed to resolve circular imports.
+
+**Utils function I/O rules:**
+- `utils/` functions must be pure transformations: take Hail Tables in, return Hail Tables out.
+- No reading from file paths or resource constants inside `utils/` functions (no `hl.read_table()`, `resource.ht()`, etc.).
+- No writing to paths inside `utils/` functions (no `.write()`, `.checkpoint()`).
+- All I/O (reading inputs, writing outputs) belongs in CLI scripts (`data_preprocessing/`).
+- Utils functions taking a single Hail Table should name the parameter ``ht``; use descriptive names only when taking multiple HTs.
+- FASTA/file format converters (e.g., `convert_fasta_to_table`) are an exception — they take explicit paths as parameters.
+
 Run `pre-commit run --all-files` to check. Hooks run automatically on `git commit`.
 
 Build docs: `cd docs && ./build.sh` — generates API reference for `data_preprocessing/`, `utils/`, and `resources/` into `docs/html/`.

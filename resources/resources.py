@@ -125,6 +125,7 @@ GENCODE_V44_CDS_OVERLAP = TableResource(
 ########################################################################################
 
 EVERYTHING_RAW = TableResource("gs://missense-scoring/mutation/everything_raw.ht")
+EVERYTHING = TableResource("gs://missense-scoring/mutation/everything.ht")
 BASE = TableResource("gs://gnomad-julia/genetics_gym/linkers/vsm_base_em_gene.ht")
 KEYED_BASE = TableResource(
     "gs://gnomad-tmp-4day/genetics_gym/linkers/vsm_base_em_gene_keyed.ht"
@@ -132,6 +133,19 @@ KEYED_BASE = TableResource(
 LINKER_PARTITIONS = ExpressionResource(
     "gs://gnomad-julia/genetics_gym/linkers/vsm_base_em_gene_partitions.he"
 )
+MISSENSE_TRANSCRIPT_LINKER = TableResource(
+    "gs://gnomad-julia/genetics_gym/linkers/missense_transcript_linker.ht"
+)
+
+# Input tables for base context builder.
+COVERAGE_HT_PATH = (
+    "gs://gcp-public-data--gnomad/release/4.0/coverage/exomes/"
+    "gnomad.exomes.v4.0.coverage.ht"
+)
+METHYLATION_HT_PATH = (
+    "gs://gcp-public-data--gnomad/resources/grch38/methylation_sites/methylation.ht"
+)
+MUTATION_RATE_HT_PATH = "gs://missense-scoring/mutation/gnomad.v4.0.mutation_rate.ht"
 
 ########################################################################################
 # Missense score resource paths
