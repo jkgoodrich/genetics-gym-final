@@ -12,6 +12,7 @@ from genetics_gym.resources.paths import (
     _GENCODE_INTERMEDIATE_BASE,
     _GENCODE_LINKER_BASE,
     _UNIPROT_BASE,
+    MISSENSE_TRANSCRIPT_LINKER_PATH,
 )
 
 ########################################################################################
@@ -188,9 +189,7 @@ def get_gencode_resource(version: str, data_type: str) -> TableResource:
 # Linker HT paths
 ########################################################################################
 
-MISSENSE_TRANSCRIPT_LINKER = TableResource(
-    "gs://gnomad-julia/genetics_gym/linkers/missense_transcript_linker.ht"
-)
+MISSENSE_TRANSCRIPT_LINKER = TableResource(MISSENSE_TRANSCRIPT_LINKER_PATH)
 """The missense variant x transcript linker TableResource."""
 
 ########################################################################################

@@ -5,6 +5,8 @@ import logging
 
 import hail as hl
 
+from genetics_gym.resources.paths import TMP_DIR
+
 logging.basicConfig(
     format="%(asctime)s (%(name)s %(lineno)s): %(message)s",
     datefmt="%m/%d/%Y %I:%M:%S %p",
@@ -17,7 +19,7 @@ def main(args):
     """Join imported VSM tables with linker tables."""
     hl.init(
         log="/genetics_gym_map_vsm.log",
-        tmp_dir="gs://gnomad-tmp-4day",
+        tmp_dir=args.tmp_dir,
     )
     # TODO: Implement join logic for VSM tables with linker tables.
     logger.info("map_vsm.py is a placeholder — join logic not yet implemented.")
@@ -28,6 +30,11 @@ def get_parser():
     parser = argparse.ArgumentParser(
         description="Join imported VSM tables with linker tables.",
         formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument(
+        "--tmp-dir",
+        help="Temporary directory for Hail.",
+        default=TMP_DIR,
     )
     parser.add_argument(
         "--overwrite", help="Whether to overwrite output files.", action="store_true"

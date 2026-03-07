@@ -13,6 +13,7 @@ from genetics_gym.resources.constants import (
     TEST_GENE_INTERVALS,
     UNIPROT_RELEASES,
 )
+from genetics_gym.resources.paths import LINKER_TMP_DIR
 from genetics_gym.resources.resources import (
     MISSENSE_TRANSCRIPT_LINKER,
     get_gencode_input_path,
@@ -154,32 +155,20 @@ def main(args):
         cds_ht = get_gencode_resource(version, "cds").ht()
 
         # Load and union all UniProt mapping HTs.
-        parts = []
+        hts = []
         for release in UNIPROT_RELEASES:
             for db in ["sprot", "trembl"]:
                 logger.info(f"Loading UniProt HT: {release}/{db}")
                 ht = get_uniprot_mapping(release, db).ht()
-                ht = ht.select(
-                    "sequence",
-                    "uniprot_id",
-                    "entry_name",
-                    "uniprot_isoform_id",
-                    "isoform_canonical",
-                    "ensembl_enst_id",
-                )
-                ht = ht.annotate(release=release, db=db)
-                ht = ht.key_by()
-                parts.append(ht)
-        uniprot_ht = parts[0]
-        for part in parts[1:]:
-            uniprot_ht = uniprot_ht.union(part)
+                hts.append(ht.annotate(release=release, db=db))
 
-        ht = make_gencode_uniprot_map(cds_ht, uniprot_ht)
+        ht = make_gencode_uniprot_map(cds_ht, hts)
         ht.write(get_gencode_resource(version, "uniprot_map").path, overwrite=overwrite)
 
     if args.build_missense_linker:
         logger.info("Building missense transcript linker...")
         ht = vep_context.versions[LINKER_VEP_VERSION].ht()
+        ht = ht.naive_coalesce(5000)
         if args.test_gene:
             gene_interval = TEST_GENE_INTERVALS[args.test_gene]
             ht = hl.filter_intervals(
@@ -190,6 +179,14 @@ def main(args):
         uniprot_map_ht = get_gencode_resource(
             LINKER_GENCODE_VERSION, "uniprot_map"
         ).ht()
+        uniprot_map_ht = uniprot_map_ht.select(
+            "aalength",
+            "cds_len",
+            "gtf_cds_len",
+            "cds_len_mismatch",
+            "cds_len_not_div_by_3",
+            "uniprot_match_by_seq",
+        )
         ht = ht.annotate(**uniprot_map_ht[ht.enst])
         ht = ht.checkpoint(MISSENSE_TRANSCRIPT_LINKER.path, overwrite=overwrite)
         logger.info(f"Missense transcript linker: {ht.count()} rows")
@@ -204,7 +201,7 @@ def get_parser():
     parser.add_argument(
         "--tmp-dir",
         help="Temporary directory for Hail.",
-        default="gs://gnomad-tmp-4day/genetics_gym/linkers",
+        default=LINKER_TMP_DIR,
     )
     parser.add_argument(
         "--overwrite",

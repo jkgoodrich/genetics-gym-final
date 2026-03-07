@@ -5,7 +5,7 @@ import logging
 
 import hail as hl
 
-from genetics_gym.resources.paths import IMPORTED_VSM_PATH, VSM_VALIDATION_PATH
+from genetics_gym.resources.paths import IMPORTED_VSM_PATH, TMP_DIR, VSM_VALIDATION_PATH
 from genetics_gym.utils.importing import get_scores_config
 from genetics_gym.utils.validation import (
     COVERAGE_VALIDATORS,
@@ -26,7 +26,7 @@ def main(args):
     """Validate imported missense scores for Genetics Gym."""
     hl.init(
         log="/genetics_gym_validate_vsm.log",
-        tmp_dir="gs://gnomad-tmp-4day",
+        tmp_dir=args.tmp_dir,
     )
     overwrite = args.overwrite
     scores_config = get_scores_config()
@@ -74,6 +74,11 @@ def get_parser():
     parser = argparse.ArgumentParser(
         description="Validate imported missense variant scores.",
         formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument(
+        "--tmp-dir",
+        help="Temporary directory for Hail.",
+        default=TMP_DIR,
     )
     parser.add_argument(
         "--overwrite", help="Whether to overwrite output files.", action="store_true"

@@ -159,6 +159,10 @@ def convert_fasta_to_table(
         sequence=hl.str("").join(split_expr[1:]).upper(),
     )
 
+    # Remove chrY PAR transcripts (they duplicate chrX and would collide after
+    # version stripping, e.g. ENST00000381311.8_PAR_Y → ENST00000381311).
+    ht = ht.filter(~ht.enst.contains("_PAR_Y"))
+
     # Remove version numbers from ENST and ENSG.
     ht = ht.annotate(enst=ht.enst.split("\\.")[0], ensg=ht.ensg.split("\\.")[0])
 
@@ -250,6 +254,12 @@ def make_gencode_cds_table(
     # Filter GTF data to keep only CDS features.
     gencode_gtf_ht = gencode_gtf_ht.filter(gencode_gtf_ht.feature == "CDS")
 
+    # Remove chrY PAR transcripts before version stripping to avoid collisions
+    # (e.g. ENST00000381311.8_PAR_Y would map to the same ID as the chrX copy).
+    gencode_gtf_ht = gencode_gtf_ht.filter(
+        ~gencode_gtf_ht.transcript_id.contains("_PAR_Y")
+    )
+
     # Strip version suffix from transcript_id (e.g. "ENST00000335137.4" ->
     # "ENST00000335137") to match the FASTA tables.
     gencode_gtf_ht = gencode_gtf_ht.annotate(
@@ -299,6 +309,7 @@ def make_gencode_cds_table(
 
     # Annotate the translations data with CDS info from the joined table.
     ht = translations_ht.key_by("enst")
+    ht = ht.annotate(aalength=hl.int(ht.aalength))
     ht = ht.annotate(**cds_len_ht[ht.enst])
 
     return ht
@@ -353,39 +364,43 @@ def explode_gencode_positions(
     return exploded.transmute(**exploded.positions)
 
 
-def make_gencode_uniprot_map(cds_ht, uniprot_ht):
+def make_gencode_uniprot_map(ht, uniprot_hts):
     """Annotate GENCODE CDS table with UniProt sequence matches.
 
     Groups the UniProt table by protein sequence and annotates each GENCODE
     transcript with the list of matching UniProt entries.
 
-    :param cds_ht: GENCODE CDS Hail Table, keyed by enst.
+    :param ht: GENCODE CDS Hail Table, keyed by enst.
     :param uniprot_ht: Combined UniProt Hail Table with fields: ``sequence``,
         ``uniprot_id``, ``entry_name``, ``uniprot_isoform_id``,
         ``isoform_canonical``, ``ensembl_enst_id``, ``release``, ``db``.
     :return: Hail Table with added ``uniprot_matches`` field.
     """
+    uniprot_hts = [uniprot_ht.key_by() for uniprot_ht in uniprot_hts]
+
+    uniprot_ht = uniprot_hts[0]
+    for uniprot_ht in uniprot_hts[1:]:
+        uniprot_ht = uniprot_ht.union(uniprot_ht)
+
     # Group by sequence → collect all matching UniProt entries per sequence.
-    matches_ht = uniprot_ht.group_by("sequence").aggregate(
-        uniprot_matches=hl.agg.collect(
-            hl.struct(
-                release=uniprot_ht.release,
-                db=uniprot_ht.db,
-                uniprot_id=uniprot_ht.uniprot_id,
-                entry_name=uniprot_ht.entry_name,
-                uniprot_isoform_id=uniprot_ht.uniprot_isoform_id,
-                isoform_canonical=uniprot_ht.isoform_canonical,
-                ensembl_enst_id=uniprot_ht.ensembl_enst_id,
+    uniprot_ht = uniprot_ht.group_by("sequence").aggregate(
+        _=hl.agg.collect(
+            uniprot_ht.row.select(
+                "release",
+                "db",
+                "uniprot_id",
+                "entry_name",
+                "uniprot_isoform_id",
+                "isoform_canonical",
+                "ensembl_enst_id",
             )
         )
     )
 
     # Annotate GENCODE CDS (keyed by enst) with UniProt matches via sequence lookup.
-    cds_ht = cds_ht.annotate(
-        uniprot_matches=matches_ht[cds_ht.sequence].uniprot_matches
-    )
+    ht = ht.annotate(uniprot_match_by_seq=uniprot_ht[ht.sequence]._)
 
-    return cds_ht
+    return ht
 
 
 def build_gencode_cds_overlap_ht(ht):

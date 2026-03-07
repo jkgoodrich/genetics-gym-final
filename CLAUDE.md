@@ -70,7 +70,7 @@ hailctl dataproc submit <cluster> \
 
 ## CLI Entry Points
 
-Each CLI script exposes a `get_parser()` function for its argparse parser. `sphinx-argparse` auto-documents these in the Sphinx HTML docs.
+Each CLI script exposes a `get_parser()` function for its argparse parser. `sphinx-argparse` auto-documents these in the Sphinx HTML docs. All scripts accept `--tmp-dir` (default: `TMP_DIR` from `resources/paths.py`; `create_linkers.py` uses `LINKER_TMP_DIR`).
 
 ### data_preprocessing/import_vsm.py
 ```

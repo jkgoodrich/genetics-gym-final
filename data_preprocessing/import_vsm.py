@@ -6,7 +6,7 @@ import logging
 import hail as hl
 
 from genetics_gym.resources.constants import KEY_GROUPS, SCORE_FIELDS, SCORE_KEY_GROUPS
-from genetics_gym.resources.paths import IMPORTED_VSM_PATH
+from genetics_gym.resources.paths import IMPORTED_VSM_PATH, TMP_DIR
 from genetics_gym.utils.importing import get_scores_config, import_score
 
 logging.basicConfig(
@@ -21,7 +21,7 @@ def main(args):
     """Import missense scores for Genetics Gym."""
     hl.init(
         log="/genetics_gym_import_vsm.log",
-        tmp_dir="gs://gnomad-tmp-4day",
+        tmp_dir=args.tmp_dir,
     )
     overwrite = args.overwrite
     scores_config = get_scores_config()
@@ -61,6 +61,11 @@ def get_parser():
     parser = argparse.ArgumentParser(
         description="Import missense variant scores into Hail Tables.",
         formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument(
+        "--tmp-dir",
+        help="Temporary directory for Hail.",
+        default=TMP_DIR,
     )
     parser.add_argument(
         "--overwrite", help="Whether to overwrite output files.", action="store_true"
