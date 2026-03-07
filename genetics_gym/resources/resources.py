@@ -8,11 +8,16 @@ from genetics_gym.resources.constants import (
     UNIPROT_RELEASES,
 )
 from genetics_gym.resources.paths import (
-    _GENCODE_INPUT_BASE,
-    _GENCODE_INTERMEDIATE_BASE,
-    _GENCODE_LINKER_BASE,
-    _UNIPROT_BASE,
+    AF2_UNIPROT_MAPPING_HT_PATH,
+    GENCODE_INPUT_BASE,
+    GENCODE_INTERMEDIATE_BASE,
+    GENCODE_LINKER_BASE,
     MISSENSE_TRANSCRIPT_LINKER_PATH,
+    MPC_HT_PATH,
+    PHYLOP_HT_PATH,
+    PROTEINMPNN_HT_PATH,
+    RASP_HT_PATH,
+    UNIPROT_BASE,
 )
 
 ########################################################################################
@@ -23,18 +28,18 @@ from genetics_gym.resources.paths import (
 _UNIPROT_INPUT_OVERRIDES = {
     "2025_10": {
         "sprot": (
-            f"{_UNIPROT_BASE}/uniprot_sprot-only2025_10/uniprot_sprot_human.xml.gz"
+            f"{UNIPROT_BASE}/uniprot_sprot-only2025_10/uniprot_sprot_human.xml.gz"
         ),
         "trembl": (
-            f"{_UNIPROT_BASE}/uniprot_sprot-only2025_10/uniprot_trembl_human.xml.gz"
+            f"{UNIPROT_BASE}/uniprot_sprot-only2025_10/uniprot_trembl_human.xml.gz"
         ),
     },
 }
 
 # Composite mapping keys (joined releases).
 _UNIPROT_COMPOSITE_MAPPINGS = {
-    "2021_02/2025_10": f"{_UNIPROT_BASE}/uniprot-2021_02_vs_2025_10.ht",
-    "2021_04/2025_10": f"{_UNIPROT_BASE}/uniprot-2021_04_vs_2025_10.ht",
+    "2021_02/2025_10": f"{UNIPROT_BASE}/uniprot-2021_02_vs_2025_10.ht",
+    "2021_04/2025_10": f"{UNIPROT_BASE}/uniprot-2021_04_vs_2025_10.ht",
 }
 
 
@@ -63,7 +68,7 @@ def get_uniprot_dat_path(release: str) -> str:
             f"Release {release!r} does not have DAT files. "
             f"Available: {UNIPROT_DAT_RELEASES}"
         )
-    return f"{_UNIPROT_BASE}/uniprot_sprot-only{release}/uniprot_trembl.dat.gz"
+    return f"{UNIPROT_BASE}/uniprot_sprot-only{release}/uniprot_trembl.dat.gz"
 
 
 def get_uniprot_input_path(release: str, db: str) -> str:
@@ -72,7 +77,7 @@ def get_uniprot_input_path(release: str, db: str) -> str:
     _validate_db(db)
     if release in _UNIPROT_INPUT_OVERRIDES:
         return _UNIPROT_INPUT_OVERRIDES[release][db]
-    release_dir = f"{_UNIPROT_BASE}/uniprot_sprot-only{release}"
+    release_dir = f"{UNIPROT_BASE}/uniprot_sprot-only{release}"
     if db == "sprot":
         return f"{release_dir}/uniprot_sprot.xml.gz"
     return f"{release_dir}/uniprot_trembl_human.dat.gz"
@@ -81,16 +86,14 @@ def get_uniprot_input_path(release: str, db: str) -> str:
 def get_uniprot_isoform_fasta_path(release: str) -> str:
     """Get the GCS path for the UniProt isoform FASTA file."""
     _validate_release(release)
-    return (
-        f"{_UNIPROT_BASE}/uniprot_sprot-only{release}/uniprot_sprot_varsplic.fasta.gz"
-    )
+    return f"{UNIPROT_BASE}/uniprot_sprot-only{release}/uniprot_sprot_varsplic.fasta.gz"
 
 
 def get_uniprot_mapping(release: str, db: str) -> TableResource:
     """Get the TableResource for a UniProt isoform mapping HT."""
     _validate_release(release)
     _validate_db(db)
-    return TableResource(f"{_UNIPROT_BASE}/uniprot_{db}-{release}.ht")
+    return TableResource(f"{UNIPROT_BASE}/uniprot_{db}-{release}.ht")
 
 
 def get_uniprot_composite_mapping(release1: str, release2: str) -> TableResource:
@@ -153,11 +156,11 @@ def get_gencode_input_path(version: str, data_type: str) -> str:
     """
     _validate_gencode_version(version)
     if data_type == "transcripts_fasta":
-        return f"{_GENCODE_INPUT_BASE}/gencode.{version}.pc_transcripts.fa.gz"
+        return f"{GENCODE_INPUT_BASE}/gencode.{version}.pc_transcripts.fa.gz"
     elif data_type == "translations_fasta":
-        return f"{_GENCODE_INPUT_BASE}/gencode.{version}.pc_translations.fa.gz"
+        return f"{GENCODE_INPUT_BASE}/gencode.{version}.pc_translations.fa.gz"
     elif data_type == "gtf":
-        return f"{_GENCODE_INPUT_BASE}/gencode.{version}.annotation.gtf.gz"
+        return f"{GENCODE_INPUT_BASE}/gencode.{version}.annotation.gtf.gz"
     else:
         raise ValueError(
             f"Data type {data_type!r} not found. Available: {_GENCODE_INPUTS}"
@@ -175,10 +178,10 @@ def get_gencode_resource(version: str, data_type: str) -> TableResource:
     _validate_gencode_version(version)
     if data_type in _GENCODE_INTERMEDIATES:
         return TableResource(
-            f"{_GENCODE_INTERMEDIATE_BASE}/gencode_{version}_{data_type}.ht"
+            f"{GENCODE_INTERMEDIATE_BASE}/gencode_{version}_{data_type}.ht"
         )
     elif data_type in _GENCODE_LINKERS:
-        return TableResource(f"{_GENCODE_LINKER_BASE}/gencode_{version}_{data_type}.ht")
+        return TableResource(f"{GENCODE_LINKER_BASE}/gencode_{version}_{data_type}.ht")
     else:
         raise ValueError(
             f"Data type {data_type!r} not found. Available: {_GENCODE_RESOURCES}"
@@ -193,75 +196,20 @@ MISSENSE_TRANSCRIPT_LINKER = TableResource(MISSENSE_TRANSCRIPT_LINKER_PATH)
 """The missense variant x transcript linker TableResource."""
 
 ########################################################################################
-# Missense score resource paths
+# Missense score resources
 ########################################################################################
 
-ESM1B_PATH = "gs://missense-scoring/esm1b-650m-brandes/proc/*.txt.bgz"
-"""GCS path for ESM-1b score files."""
-
-ESM1B_UNIPROT_ISOFORM_MAPPING_PATH = (
-    "gs://gnomad-julia/genetics_gym/resources/esm1b_uniprot_isoform_mapping.txt"
-)
-"""GCS path for the ESM-1b UniProt isoform mapping file."""
-
-MISFIT_PATH = "gs://missense-scoring/misfit_2025/MisFit_V1.5_SNV.txt.gz"
-"""GCS path for MisFit V1.5 SNV scores."""
-
-MISFIT_MAPPING_PATH = "gs://missense-scoring/misfit_2025/MisFit_V1.5_S_gene.txt"
-"""GCS path for MisFit V1.5 gene-level scores."""
-
-POPEVE_PATH = "gs://missense-scoring/popEVE_ukbb_20250312/*.csv"
-"""GCS path for popEVE score files."""
-
-REVEL_PATH = "gs://missense-scoring/revel_with_transcript_ids"
-"""GCS path for REVEL scores with transcript IDs."""
-
-CPT_PATH = "gs://missense-scoring/cpt_all/*.csv.gz"
-"""GCS path for CPT score files."""
-
-PRIMATEAI3D_PATH = "gs://gnomad-julia/genetics_gym/resources/PrimateAI-3D.hg38.txt.gz"
-"""GCS path for PrimateAI-3D scores."""
-
-CADD_PATH = "gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz"
-"""GCS path for CADD whole-genome SNV scores."""
-
-GPN_MSA_PATH = "gs://missense-scoring/GPN-MSA/scores.tsv.bgz"
-"""GCS path for GPN-MSA scores."""
-
-AM_ISOFORMS_PATH = (
-    "gs://dm_alphamissense/AlphaMissense_isoforms_aa_substitutions.tsv.gz"
-)
-"""GCS path for AlphaMissense isoform-level scores."""
-
-# Protein-level file: all possible single-aa substitutions for 20k UniProt
-# canonical isoforms (216M variants). UniProt accessions, no genomic coords.
-# Columns: uniprot_id, protein_variant, am_pathogenicity, am_class.
-AM_AA_SUBSTITUTIONS_PATH = "gs://dm_alphamissense/AlphaMissense_aa_substitutions.tsv.gz"
-"""GCS path for AlphaMissense protein-level amino acid substitution scores."""
-
-# NOTE (genetics-gym-final difference): This was named AM_CANONICAL_PATH in
-# genetics-gym-final. Renamed to AM_HG38_PATH for consistency with
-# genetics_gym_cleaned.
-AM_HG38_PATH = "gs://dm_alphamissense/AlphaMissense_hg38.tsv.gz"
-"""GCS path for AlphaMissense hg38 genomic-coordinate scores."""
-
-AF2_UNIPROT_ISOFORM_MAPPING = TableResource(
-    "gs://genetics-gym-not-public/Emily/af2db_uniprot_final.ht"
-)
+AF2_UNIPROT_ISOFORM_MAPPING = TableResource(AF2_UNIPROT_MAPPING_HT_PATH)
 """AlphaFold2 UniProt isoform mapping TableResource."""
 
-MPC = TableResource("gs://gcp-public-data--gnomad/papers/2026-rmc/gnomad_v4.1.1_mpc.ht")
+MPC = TableResource(MPC_HT_PATH)
 """MPC v4.1.1 TableResource."""
 
-RASP = TableResource(
-    "gs://nnfc-fdp-konrad-public/RaSP/rasp_preds_alphafold_UP000005640_9606_HUMAN_v2.ht"
-)
+RASP = TableResource(RASP_HT_PATH)
 """RaSP AlphaFold predictions TableResource."""
 
-PROTEINMPNN = TableResource("gs://missense-scoring/mpnn-outputs/AF_total_variants.ht")
+PROTEINMPNN = TableResource(PROTEINMPNN_HT_PATH)
 """ProteinMPNN AlphaFold variants TableResource."""
 
-PHYLOP = TableResource(
-    "gs://gnomad/v4.0/annotations/in_silico_predictors/gnomad.v4.0.phylop.grch38.ht"
-)
+PHYLOP = TableResource(PHYLOP_HT_PATH)
 """phyloP conservation scores TableResource."""

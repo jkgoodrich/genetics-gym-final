@@ -4,17 +4,81 @@
 # Base paths
 ########################################################################################
 
-_UNIPROT_BASE = "gs://gnomad-julia/genetics_gym/resources/uniprot"
+MISSENSE_SCORE_BASE = "gs://missense-scoring/"
+"""Base GCS path for missense score files."""
+
+UNIPROT_BASE = "gs://gnomad-julia/genetics_gym/resources/uniprot"
 """Base GCS path for UniProt resource files."""
 
-_GENCODE_INPUT_BASE = "gs://gnomad-julia/genetics_gym/resources/gencode"
+GENCODE_INPUT_BASE = "gs://gnomad-julia/genetics_gym/resources/gencode"
 """Base GCS path for GENCODE input files (FASTA, GTF)."""
 
-_GENCODE_LINKER_BASE = "gs://gnomad-julia/genetics_gym/linkers"
+GENCODE_LINKER_BASE = "gs://gnomad-julia/genetics_gym/linkers"
 """Base GCS path for GENCODE linker output HTs."""
 
-_GENCODE_INTERMEDIATE_BASE = f"{_GENCODE_LINKER_BASE}/intermediate"
+GENCODE_INTERMEDIATE_BASE = f"{GENCODE_LINKER_BASE}/intermediate"
 """Base GCS path for intermediate GENCODE HTs."""
+
+########################################################################################
+# Missense score resource paths
+########################################################################################
+
+ESM1B_PATH = f"{MISSENSE_SCORE_BASE}/esm1b-650m-brandes/proc/*.txt.bgz"
+"""GCS path for ESM-1b score files."""
+
+MISFIT_PATH = f"{MISSENSE_SCORE_BASE}/misfit_2025/MisFit_V1.5_SNV.txt.gz"
+"""GCS path for MisFit V1.5 SNV scores."""
+
+MISFIT_MAPPING_PATH = f"{MISSENSE_SCORE_BASE}/misfit_2025/MisFit_V1.5_S_gene.txt"
+"""GCS path for MisFit V1.5 gene-level scores."""
+
+POPEVE_PATH = f"{MISSENSE_SCORE_BASE}/popEVE_ukbb_20250312/*.csv"
+"""GCS path for popEVE score files."""
+
+REVEL_PATH = f"{MISSENSE_SCORE_BASE}/revel_with_transcript_ids"
+"""GCS path for REVEL scores with transcript IDs."""
+
+CPT_PATH = f"{MISSENSE_SCORE_BASE}/cpt_all/*.csv.gz"
+"""GCS path for CPT score files."""
+
+GPN_MSA_PATH = f"{MISSENSE_SCORE_BASE}/GPN-MSA/scores.tsv.bgz"
+"""GCS path for GPN-MSA scores."""
+
+PROTEINMPNN_HT_PATH = f"{MISSENSE_SCORE_BASE}/mpnn-outputs/AF_total_variants.ht"
+"""ProteinMPNN AlphaFold variants TableResource."""
+
+AM_ISOFORMS_PATH = (
+    "gs://dm_alphamissense/AlphaMissense_isoforms_aa_substitutions.tsv.gz"
+)
+"""GCS path for AlphaMissense isoform-level scores."""
+
+AM_AA_SUBSTITUTIONS_PATH = "gs://dm_alphamissense/AlphaMissense_aa_substitutions.tsv.gz"
+"""GCS path for AlphaMissense protein-level amino acid substitution scores."""
+
+MPC_HT_PATH = "gs://gcp-public-data--gnomad/papers/2026-rmc/gnomad_v4.1.1_mpc.ht"
+"""MPC v4.1.1 TableResource."""
+
+RASP_HT_PATH = (
+    "gs://nnfc-fdp-konrad-public/RaSP/rasp_preds_alphafold_UP000005640_9606_HUMAN_v2.ht"
+)
+"""RaSP AlphaFold predictions TableResource."""
+
+PHYLOP_HT_PATH = (
+    "gs://gnomad/v4.0/annotations/in_silico_predictors/gnomad.v4.0.phylop.grch38.ht"
+)
+"""phyloP conservation scores TableResource."""
+
+PRIMATEAI3D_PATH = "gs://gnomad-julia/genetics_gym/resources/PrimateAI-3D.hg38.txt.gz"
+"""GCS path for PrimateAI-3D scores."""
+
+AF2_UNIPROT_MAPPING_HT_PATH = (
+    "gs://genetics-gym-not-public/Emily/af2db_uniprot_final.ht"
+)
+"""AlphaFold2 UniProt isoform mapping TableResource."""
+
+CADD_PATH = "gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz"
+"""GCS path for CADD whole-genome SNV scores."""
+
 
 ########################################################################################
 # Output paths
@@ -26,9 +90,7 @@ IMPORTED_VSM_PATH = "gs://gnomad-julia/genetics_gym/imported_vsm"
 VSM_VALIDATION_PATH = "gs://gnomad-julia/genetics_gym/vsm_validation"
 """Base path for validation HTs written by validate_vsm.py."""
 
-MISSENSE_TRANSCRIPT_LINKER_PATH = (
-    f"{_GENCODE_LINKER_BASE}/missense_transcript_linker.ht"
-)
+MISSENSE_TRANSCRIPT_LINKER_PATH = f"{GENCODE_LINKER_BASE}/missense_transcript_linker.ht"
 """Path for the missense variant x transcript linker HT."""
 
 TMP_DIR = "gs://gnomad-tmp-4day"

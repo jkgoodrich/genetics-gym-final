@@ -1003,6 +1003,7 @@ def parse_cadd(ht: hl.Table) -> hl.Table:
             'alleles': array<str>
             'cds_transcripts': array<struct{enst: str, ensg: str, gene_symbol: str}>
             'cadd_score': float64
+
         Key: ['locus', 'alleles']
 
     .. note::
