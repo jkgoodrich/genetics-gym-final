@@ -8,12 +8,14 @@ from gnomad.resources.grch38.reference_data import vep_context
 
 from genetics_gym.resources.constants import (
     GENCODE_VERSIONS,
+    LINKER_GENCODE_VERSION,
+    LINKER_VEP_VERSION,
     TEST_GENE_INTERVALS,
     UNIPROT_RELEASES,
-    VEP_VERSION,
 )
 from genetics_gym.resources.resources import (
     MISSENSE_TRANSCRIPT_LINKER,
+    get_gencode_input_path,
     get_gencode_resource,
     get_uniprot_composite_mapping,
     get_uniprot_dat_path,
@@ -29,11 +31,12 @@ from genetics_gym.utils.linkers import (
     convert_fasta_to_table,
     convert_gencode_transcripts_fasta_to_table,
     explode_gencode_positions,
+    import_gencode_gtf,
     make_gencode_cds_table,
     make_gencode_uniprot_map,
 )
 from genetics_gym.utils.uniprot import (
-    extract_human_dat,
+    extract_uniprot_human_dat,
     join_uniprot_isoform_mappings,
     make_uniprot_isoform_mapping,
 )
@@ -54,22 +57,9 @@ def main(args):
     )
     overwrite = args.overwrite
 
-    if args.build_missense_linker:
-        logger.info("Building missense transcript linker...")
-        ht = vep_context.versions[VEP_VERSION].ht()
-        if args.test_gene:
-            gene_interval = TEST_GENE_INTERVALS[args.test_gene]
-            ht = hl.filter_intervals(
-                ht, [hl.parse_locus_interval(gene_interval, reference_genome="GRCh38")]
-            )
-            logger.info(f"Filtered context to {args.test_gene} ({gene_interval})")
-        ht = build_missense_transcript_linker(ht)
-        ht = ht.checkpoint(MISSENSE_TRANSCRIPT_LINKER.path, overwrite=overwrite)
-        logger.info(f"Missense transcript linker: {ht.count()} rows")
-
-    if args.extract_human_dat:
+    if args.extract_uniprot_human_dat:
         release = args.uniprot_release
-        extract_human_dat(
+        extract_uniprot_human_dat(
             get_uniprot_dat_path(release),
             get_uniprot_input_path(release, "trembl"),
             local_input_path=args.uniprot_local_input_path,
@@ -121,59 +111,41 @@ def main(args):
     if args.build_gencode_transcripts:
         version = args.gencode_version
         logger.info(f"Building GENCODE {version} transcript-level tables...")
-        gtf_ht = hl.experimental.import_gtf(
-            get_gencode_resource(version, "gtf"),
-            reference_genome="GRCh38",
-            skip_invalid_contigs=True,
-            force=True,
-        )
+        gtf_ht = import_gencode_gtf(get_gencode_input_path(version, "gtf"))
 
-        transcripts_ht = convert_gencode_transcripts_fasta_to_table(
-            get_gencode_resource(version, "transcripts_fasta")
-        )
-        transcripts_ht = transcripts_ht.checkpoint(
-            get_gencode_resource(version, "transcripts").path, overwrite=overwrite
-        )
-        logger.info(f"Transcripts table: {transcripts_ht.count()} rows")
+        tc_path = get_gencode_input_path(version, "transcripts_fasta")
+        tc_res = get_gencode_resource(version, "transcripts")
+        tc_ht = convert_gencode_transcripts_fasta_to_table(tc_path)
+        tc_ht = tc_ht.checkpoint(tc_res.path, overwrite=overwrite)
+        logger.info(f"Transcripts table: {tc_ht.count()} rows")
 
-        translations_ht = convert_fasta_to_table(
-            get_gencode_resource(version, "translations_fasta"),
-            GENCODE_TRANSLATIONS_COLNAMES,
-        )
-        translations_ht = translations_ht.checkpoint(
-            get_gencode_resource(version, "translations").path, overwrite=overwrite
-        )
-        logger.info(f"Translations table: {translations_ht.count()} rows")
+        tl_path = get_gencode_input_path(version, "translations_fasta")
+        tl_res = get_gencode_resource(version, "translations")
+        tl_ht = convert_fasta_to_table(tl_path, GENCODE_TRANSLATIONS_COLNAMES)
+        tl_ht = tl_ht.checkpoint(tl_res.path, overwrite=overwrite)
+        logger.info(f"Translations table: {tl_ht.count()} rows")
 
-        cds_ht = make_gencode_cds_table(transcripts_ht, translations_ht, gtf_ht)
-        cds_ht = cds_ht.checkpoint(
-            get_gencode_resource(version, "cds").path, overwrite=overwrite
-        )
+        cds_res = get_gencode_resource(version, "cds")
+        cds_ht = make_gencode_cds_table(tc_ht, tl_ht, gtf_ht)
+        cds_ht = cds_ht.checkpoint(cds_res.path, overwrite=overwrite)
         logger.info(f"CDS table: {cds_ht.count()} rows")
 
     if args.build_gencode_positions:
         version = args.gencode_version
         logger.info(f"Building GENCODE {version} positions table...")
-        ht = explode_gencode_positions(get_gencode_resource(version, "cds").ht())
-        ht = ht.checkpoint(
-            get_gencode_resource(version, "positions").path, overwrite=overwrite
-        )
+        cds_res = get_gencode_resource(version, "cds")
+        pos_res = get_gencode_resource(version, "positions")
+        ht = explode_gencode_positions(cds_res.ht())
+        ht = ht.checkpoint(pos_res.path, overwrite=overwrite)
         logger.info(f"Positions table: {ht.count()} rows")
 
     if args.build_gencode_cds_overlap:
         version = args.gencode_version
         logger.info(f"Building GENCODE {version} CDS overlap table...")
-        ht = build_gencode_cds_overlap_ht(
-            hl.experimental.import_gtf(
-                get_gencode_resource(version, "gtf"),
-                reference_genome="GRCh38",
-                skip_invalid_contigs=True,
-                force=True,
-            )
-        )
-        ht = ht.checkpoint(
-            get_gencode_resource(version, "cds_overlap").path, overwrite=overwrite
-        )
+        gtf_ht = import_gencode_gtf(get_gencode_input_path(version, "gtf"))
+        cds_overlap_res = get_gencode_resource(version, "cds_overlap")
+        ht = build_gencode_cds_overlap_ht(gtf_ht)
+        ht = ht.checkpoint(cds_overlap_res.path, overwrite=overwrite)
         logger.info(f"CDS overlap: {ht.count()} loci")
 
     if args.build_gencode_uniprot_map:
@@ -205,6 +177,23 @@ def main(args):
         ht = make_gencode_uniprot_map(cds_ht, uniprot_ht)
         ht.write(get_gencode_resource(version, "uniprot_map").path, overwrite=overwrite)
 
+    if args.build_missense_linker:
+        logger.info("Building missense transcript linker...")
+        ht = vep_context.versions[LINKER_VEP_VERSION].ht()
+        if args.test_gene:
+            gene_interval = TEST_GENE_INTERVALS[args.test_gene]
+            ht = hl.filter_intervals(
+                ht, [hl.parse_locus_interval(gene_interval, reference_genome="GRCh38")]
+            )
+            logger.info(f"Filtered context to {args.test_gene} ({gene_interval})")
+        ht = build_missense_transcript_linker(ht)
+        uniprot_map_ht = get_gencode_resource(
+            LINKER_GENCODE_VERSION, "uniprot_map"
+        ).ht()
+        ht = ht.annotate(**uniprot_map_ht[ht.enst])
+        ht = ht.checkpoint(MISSENSE_TRANSCRIPT_LINKER.path, overwrite=overwrite)
+        logger.info(f"Missense transcript linker: {ht.count()} rows")
+
 
 def get_parser():
     """Build the argument parser for create_linkers."""
@@ -223,27 +212,10 @@ def get_parser():
         action="store_true",
     )
 
-    parser.add_argument(
-        "--test-gene",
-        help="Filter VEP context to a test gene interval using filter_intervals.",
-        default=None,
-        choices=list(TEST_GENE_INTERVALS.keys()),
-    )
-
-    # Missense transcript linker
-    parser.add_argument(
-        "--build-missense-linker",
-        help=(
-            "Build missense variant × transcript linker directly from the\n"
-            "VEP v105 annotated context."
-        ),
-        action="store_true",
-    )
-
     # UniProt isoform mappings
     parser.add_argument(
-        "--extract-human-dat",
-        help="Extract human entries from a TrEMBL DAT file.",
+        "--extract-uniprot-human-dat",
+        help="Extract human entries from a UniProt TrEMBL DAT file.",
         action="store_true",
     )
     parser.add_argument(
@@ -321,6 +293,22 @@ def get_parser():
             "UniProt entries tagged by release and database."
         ),
         action="store_true",
+    )
+
+    # Missense transcript linker
+    parser.add_argument(
+        "--build-missense-linker",
+        help=(
+            "Build missense variant × transcript linker directly from the\n"
+            "VEP v105 annotated context."
+        ),
+        action="store_true",
+    )
+    parser.add_argument(
+        "--test-gene",
+        help="Filter VEP context to a test gene interval using filter_intervals.",
+        default=None,
+        choices=list(TEST_GENE_INTERVALS.keys()),
     )
 
     return parser

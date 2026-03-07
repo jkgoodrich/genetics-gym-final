@@ -56,7 +56,7 @@ def _find_decompressor():
     return None
 
 
-def extract_human_dat(
+def extract_uniprot_human_dat(
     gcs_input_path: str,
     gcs_output_path: str,
     local_input_path: Optional[str] = None,

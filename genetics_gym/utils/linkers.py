@@ -109,6 +109,20 @@ def build_missense_transcript_linker(ht):
     return ht
 
 
+def import_gencode_gtf(gtf_path: str) -> hl.Table:
+    """Import a GENCODE GTF file as a Hail Table.
+
+    :param gtf_path: Path to the GENCODE GTF file (local or GCS).
+    :return: Hail Table with GTF annotations on GRCh38.
+    """
+    return hl.experimental.import_gtf(
+        gtf_path,
+        reference_genome="GRCh38",
+        skip_invalid_contigs=True,
+        force=True,
+    )
+
+
 def convert_fasta_to_table(
     fasta_file: str, colnames: List[str], min_partitions: int = 100
 ) -> hl.Table:

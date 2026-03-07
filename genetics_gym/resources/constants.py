@@ -1,7 +1,14 @@
 """Constants for processing missense scores."""
 
-VEP_VERSION = "105"
-"""The VEP version used for the annotated context table."""
+########################################################################################
+# Linker version constants
+########################################################################################
+
+LINKER_VEP_VERSION = "105"
+"""The VEP version used for the missense transcript linker."""
+
+LINKER_GENCODE_VERSION = "v39"
+"""The GENCODE version used for the missense transcript linker."""
 
 ########################################################################################
 # UniProt and GENCODE version constants

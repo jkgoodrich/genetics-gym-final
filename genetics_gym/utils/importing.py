@@ -15,12 +15,12 @@ from genetics_gym.resources.constants import (
     ESM1B_SCORE_FIELD,
     ESM_1V_SCORE_FIELD,
     GENE_SYMBOL_FIELD,
+    LINKER_VEP_VERSION,
     POLYPHEN_SCORE_FIELD,
     SCORE_FIELDS,
     SIFT_SCORE_FIELD,
     UNIPROT_ID_FIELD,
     UNIPROT_ISOFORM_FIELD,
-    VEP_VERSION,
 )
 from genetics_gym.resources.resources import (
     AM_AA_SUBSTITUTIONS_PATH,
@@ -205,7 +205,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "parse_func": parse_revel,
         },
         "polyphen": {
-            "path": vep_context.versions[VEP_VERSION].path,
+            "path": vep_context.versions[LINKER_VEP_VERSION].path,
             "import_func": hl.read_table,
             "parse_func": parse_polyphen,
             "select_fields": [
@@ -237,7 +237,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "parse_func": parse_mpc,
         },
         "sift": {
-            "path": vep_context.versions[VEP_VERSION].path,
+            "path": vep_context.versions[LINKER_VEP_VERSION].path,
             "import_func": hl.read_table,
             "parse_func": parse_sift,
             "select_fields": [
