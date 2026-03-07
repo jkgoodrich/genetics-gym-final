@@ -167,6 +167,10 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
                 "source_file_field": "filename",
             },
             "parse_func": parse_cpt,
+            "select_fields": [
+                *SCORE_FIELDS["cpt"],
+                "uniprot_entry",
+            ],
             "repartition_partitions": 1000,
         },
         "am_canonical": {
@@ -603,14 +607,6 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
 
         - The amino acid position is 1-based.
 
-    .. note:: genetics-gym-final difference
-
-        The genetics-gym-final version (import_rasp.py) uses field names
-        'uniprot_aa_pos', 'uniprot_aa_ref', 'uniprot_aa_alt' instead of the
-        standardized 'aa_pos', 'aa_ref', 'aa_alt'. It also calls
-        naive_coalesce(50) before annotating. This version uses the standardized
-        field names and relies on the import_score pipeline for coalescing.
-
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the RaSP score.
     """
@@ -648,22 +644,26 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
     Output schema when run through `import_score` with `get_scores_config()["cpt"]`::
 
         Row fields:
+            'uniprot_id': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
             'uniprot_entry': str
             'cpt1_score': float64
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_entry']
+        Key: ['uniprot_id', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
         - The amino acid position is 1-based.
-
-    .. note:: genetics-gym-final difference
-
-        The genetics-gym-final version (import_cpt.py) was an empty file. This
-        implementation comes from genetics_gym_cleaned.
+        - ``uniprot_entry`` is a UniProt **entry name** (e.g. ``TYRO_HUMAN``),
+          not an accession ID (e.g. ``P07949``). It is extracted from the source
+          filename.
+        - ``uniprot_id`` is resolved from the canonical isoform in the 2022_02
+          sprot + trembl release (closest available to CPT's May 2022 download).
+          Null if the entry name is not found.
+        - The ``mutant`` column encodes a single amino acid substitution as
+          ``<ref><pos><alt>`` (e.g. ``M1A`` = Met to Ala at position 1).
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the CPT score.
@@ -677,6 +677,19 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
         cpt1_score=hl.float(ht.CPT1_score),
         uniprot_entry=ht.filename.split("/")[-1].split("\.")[0],
     )
+
+    # CPT was downloaded May 2022 — use 2022_02 as the closest available release.
+    # Select only needed fields before union to avoid schema differences
+    # (protein_existence int32 vs str, features.start/end int32 vs str).
+    _select = ["entry_name", "uniprot_id", "isoform_canonical"]
+    uniprot_ht = (
+        get_uniprot_mapping("2022_02", "sprot")
+        .ht()
+        .select(*_select)
+        .union(get_uniprot_mapping("2022_02", "trembl").ht().select(*_select))
+    )
+    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("entry_name")
+    ht = ht.annotate(**{UNIPROT_ID_FIELD: canonical_ht[ht.uniprot_entry].uniprot_id})
 
     return ht
 

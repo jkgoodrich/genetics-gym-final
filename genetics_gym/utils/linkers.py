@@ -378,9 +378,7 @@ def make_gencode_uniprot_map(ht, uniprot_hts):
     """
     uniprot_hts = [uniprot_ht.key_by() for uniprot_ht in uniprot_hts]
 
-    uniprot_ht = uniprot_hts[0]
-    for uniprot_ht in uniprot_hts[1:]:
-        uniprot_ht = uniprot_ht.union(uniprot_ht)
+    uniprot_ht = uniprot_hts[0].union(*uniprot_hts[1:])
 
     # Group by sequence → collect all matching UniProt entries per sequence.
     uniprot_ht = uniprot_ht.group_by("sequence").aggregate(

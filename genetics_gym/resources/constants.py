@@ -17,6 +17,9 @@ LINKER_GENCODE_VERSION = "v39"
 UNIPROT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02", "2025_10"]
 """Available UniProt release versions."""
 
+UNIPROT_DBS = ["sprot", "trembl"]
+"""Available UniProt database types."""
+
 UNIPROT_DAT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02"]
 """Releases that have raw TrEMBL DAT files (may be deleted after extraction)."""
 
@@ -198,11 +201,10 @@ SCORE_KEY_GROUPS = {
     # UniProt 2021_02 release (human proteome structures in AlphaFold DB v1/v2).
     "rasp": "aa_substitution_uniprot",
     "popeve": "aa_substitution",
-    # TODO: Check this, there isn't really a UniProt ID, but the filename has something
-    # in it that might be able to be mapped to a UniProt ID if it actually matters.
-    # gs://missense-scoring/cpt_all/TYRO_HUMAN.csv.gz. UniProt was downloaded May 2022,
-    # so it could be 2022_01 or 2022_02.
-    "cpt": "aa_substitution_uniprot_entry",
+    # CPT filenames use UniProt entry names (e.g. TYRO_HUMAN.csv.gz). parse_cpt
+    # resolves entry names to accession IDs via 2022_02 sprot + trembl (closest
+    # available release to CPT's May 2022 download).
+    "cpt": "aa_substitution_uniprot",
     "proteinmpnn": "aa_substitution_uniprot",
     # v4.1.1 MPC HT (gs://gcp-public-data--gnomad/papers/2026-rmc/) is transcript-level.
     "mpc": "variant_transcript",

@@ -1,10 +1,13 @@
 """Resources for processing missense scores."""
 
+from typing import Optional
+
 from gnomad.resources.resource_utils import TableResource
 
 from genetics_gym.resources.constants import (
     GENCODE_VERSIONS,
     UNIPROT_DAT_RELEASES,
+    UNIPROT_DBS,
     UNIPROT_RELEASES,
 )
 from genetics_gym.resources.paths import (
@@ -53,14 +56,17 @@ def _validate_release(release: str) -> None:
 
 def _validate_db(db: str) -> None:
     """Validate a UniProt database string."""
-    if db is None or db not in ("sprot", "trembl"):
-        raise ValueError(f"Unknown database {db!r}. Use 'sprot' or 'trembl'.")
+    if db is None or db not in UNIPROT_DBS:
+        raise ValueError(f"Unknown database {db!r}. Available: {UNIPROT_DBS}")
 
 
 def get_uniprot_dat_path(release: str) -> str:
     """Get the GCS path for a TrEMBL DAT file.
 
     Only available for releases in ``UNIPROT_DAT_RELEASES``.
+
+    :param release: The UniProt release string.
+    :return: The GCS path for the TrEMBL DAT file.
     """
     _validate_release(release)
     if release not in UNIPROT_DAT_RELEASES:
@@ -72,7 +78,12 @@ def get_uniprot_dat_path(release: str) -> str:
 
 
 def get_uniprot_input_path(release: str, db: str) -> str:
-    """Get the GCS input path (XML or DAT) for a UniProt release and database."""
+    """Get the GCS input path (XML or DAT) for a UniProt release and database.
+
+    :param release: The UniProt release string.
+    :param db: The UniProt database string. One of ``sprot`` or ``trembl``.
+    :return: The GCS input path for the UniProt XML or DAT file.
+    """
     _validate_release(release)
     _validate_db(db)
     if release in _UNIPROT_INPUT_OVERRIDES:
@@ -84,27 +95,28 @@ def get_uniprot_input_path(release: str, db: str) -> str:
 
 
 def get_uniprot_isoform_fasta_path(release: str) -> str:
-    """Get the GCS path for the UniProt isoform FASTA file."""
+    """Get the GCS path for the UniProt isoform FASTA file.
+
+    :param release: The UniProt release string.
+    :return: The GCS path for the UniProt isoform FASTA file.
+    """
     _validate_release(release)
     return f"{UNIPROT_BASE}/uniprot_sprot-only{release}/uniprot_sprot_varsplic.fasta.gz"
 
 
-def get_uniprot_mapping(release: str, db: str) -> TableResource:
-    """Get the TableResource for a UniProt isoform mapping HT."""
+def get_uniprot_mapping(release: str, db: Optional[str] = None) -> TableResource:
+    """Get the TableResource for a UniProt isoform mapping HT.
+
+    :param release: The UniProt release string.
+    :param db: The UniProt database string. One of ``sprot`` or ``trembl``.
+    :return: The TableResource for the UniProt isoform mapping HT.
+    """
     _validate_release(release)
-    _validate_db(db)
-    return TableResource(f"{UNIPROT_BASE}/uniprot_{db}-{release}.ht")
+    if db is not None:
+        _validate_db(db)
+        return TableResource(f"{UNIPROT_BASE}/uniprot_{db}-{release}.ht")
 
-
-def get_uniprot_composite_mapping(release1: str, release2: str) -> TableResource:
-    """Get the TableResource for a joined UniProt isoform mapping HT."""
-    key = f"{release1}/{release2}"
-    if key not in _UNIPROT_COMPOSITE_MAPPINGS:
-        raise ValueError(
-            f"Composite mapping {key!r} not found. "
-            f"Available: {list(_UNIPROT_COMPOSITE_MAPPINGS.keys())}"
-        )
-    return TableResource(_UNIPROT_COMPOSITE_MAPPINGS[key])
+    return TableResource(f"{UNIPROT_BASE}/uniprot-{release}.ht")
 
 
 def get_uniprot_xml_tag_prefix(release: str) -> str:

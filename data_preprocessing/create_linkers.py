@@ -11,6 +11,8 @@ from genetics_gym.resources.constants import (
     LINKER_GENCODE_VERSION,
     LINKER_VEP_VERSION,
     TEST_GENE_INTERVALS,
+    UNIPROT_DAT_RELEASES,
+    UNIPROT_DBS,
     UNIPROT_RELEASES,
 )
 from genetics_gym.resources.paths import LINKER_TMP_DIR
@@ -18,7 +20,6 @@ from genetics_gym.resources.resources import (
     MISSENSE_TRANSCRIPT_LINKER,
     get_gencode_input_path,
     get_gencode_resource,
-    get_uniprot_composite_mapping,
     get_uniprot_dat_path,
     get_uniprot_input_path,
     get_uniprot_isoform_fasta_path,
@@ -38,7 +39,6 @@ from genetics_gym.utils.linkers import (
 )
 from genetics_gym.utils.uniprot import (
     extract_uniprot_human_dat,
-    join_uniprot_isoform_mappings,
     make_uniprot_isoform_mapping,
 )
 
@@ -58,8 +58,8 @@ def main(args):
     )
     overwrite = args.overwrite
 
-    if args.extract_uniprot_human_dat:
-        release = args.uniprot_release
+    if args.extract_trembl_uniprot_human_dat:
+        release = args.extract_human_trembl_release
         extract_uniprot_human_dat(
             get_uniprot_dat_path(release),
             get_uniprot_input_path(release, "trembl"),
@@ -67,97 +67,86 @@ def main(args):
         )
         logger.info(f"Finished extracting human DAT for release {release}")
 
-    if args.build_uniprot_isoform_map:
-        release = args.uniprot_release
-        for db in ["sprot", "trembl"]:
-            input_path = get_uniprot_input_path(release, db)
-            tag_prefix = get_uniprot_xml_tag_prefix(release)
-            logger.info(
-                f"Creating UniProt isoform mapping for release {release}, db {db}..."
-            )
-            ht = make_uniprot_isoform_mapping(
-                input_path,
-                tag_prefix=tag_prefix,
-                isoform_fasta_path=(
-                    get_uniprot_isoform_fasta_path(release) if db == "sprot" else None
-                ),
-                test_size=args.uniprot_test_size,
-                parse_features=args.uniprot_parse_features,
-            )
-            ht.write(
-                get_uniprot_mapping(release, db).path,
-                overwrite=overwrite,
-            )
-            logger.info(f"Finished mapping for release {release}, db {db}")
+    if args.build_uniprot_map:
+        for release in args.uniprot_releases:
+            hts = []
+            for db in UNIPROT_DBS:
+                input_path = get_uniprot_input_path(release, db)
+                tag_prefix = get_uniprot_xml_tag_prefix(release)
+                logger.info(
+                    f"Creating UniProt isoform mapping for release {release}, db {db}..."
+                )
+                ht = make_uniprot_isoform_mapping(
+                    input_path,
+                    tag_prefix=tag_prefix,
+                    isoform_fasta_path=(
+                        get_uniprot_isoform_fasta_path(release)
+                        if db == "sprot"
+                        else None
+                    ),
+                    test_size=args.uniprot_test_size,
+                    parse_features=True,
+                )
+                hts.append(ht)
+                ht.write(
+                    get_uniprot_mapping(release, db).path,
+                    overwrite=overwrite,
+                )
+                logger.info(f"Finished mapping for release {release}, db {db}")
 
-    if args.join_uniprot_mappings:
-        if not args.uniprot_release2:
-            raise ValueError("Must specify --uniprot-release2 when joining mappings")
-        release1 = args.uniprot_release
-        release2 = args.uniprot_release2
-        logger.info(f"Joining UniProt mappings: {release1} vs {release2}...")
-        ht1 = get_uniprot_mapping(release1, "sprot").ht()
-        ht1 = ht1.union(get_uniprot_mapping(release1, "trembl").ht())
-        ht2 = get_uniprot_mapping(release2, "sprot").ht()
-        ht2 = ht2.union(get_uniprot_mapping(release2, "trembl").ht())
-        ht = join_uniprot_isoform_mappings(
-            ht1, ht2, release1=release1, release2=release2
-        )
-        ht.write(
-            get_uniprot_composite_mapping(release1, release2).path,
-            overwrite=overwrite,
-        )
-        logger.info(f"Finished joining {release1} vs {release2}")
+            ht = hts[0].union(hts[1])
+            ht.write(get_uniprot_mapping(release).path, overwrite=overwrite)
+            logger.info(f"Finished unioning mappings for release {release}")
 
     if args.build_gencode_transcripts:
-        version = args.gencode_version
-        logger.info(f"Building GENCODE {version} transcript-level tables...")
-        gtf_ht = import_gencode_gtf(get_gencode_input_path(version, "gtf"))
+        for version in args.gencode_versions:
+            logger.info(f"Building GENCODE {version} transcript-level tables...")
+            gtf_ht = import_gencode_gtf(get_gencode_input_path(version, "gtf"))
 
-        tc_path = get_gencode_input_path(version, "transcripts_fasta")
-        tc_res = get_gencode_resource(version, "transcripts")
-        tc_ht = convert_gencode_transcripts_fasta_to_table(tc_path)
-        tc_ht = tc_ht.checkpoint(tc_res.path, overwrite=overwrite)
-        logger.info(f"Transcripts table: {tc_ht.count()} rows")
+            tc_path = get_gencode_input_path(version, "transcripts_fasta")
+            tc_res = get_gencode_resource(version, "transcripts")
+            tc_ht = convert_gencode_transcripts_fasta_to_table(tc_path)
+            tc_ht = tc_ht.checkpoint(tc_res.path, overwrite=overwrite)
+            logger.info(f"Transcripts table: {tc_ht.count()} rows")
 
-        tl_path = get_gencode_input_path(version, "translations_fasta")
-        tl_res = get_gencode_resource(version, "translations")
-        tl_ht = convert_fasta_to_table(tl_path, GENCODE_TRANSLATIONS_COLNAMES)
-        tl_ht = tl_ht.checkpoint(tl_res.path, overwrite=overwrite)
-        logger.info(f"Translations table: {tl_ht.count()} rows")
+            tl_path = get_gencode_input_path(version, "translations_fasta")
+            tl_res = get_gencode_resource(version, "translations")
+            tl_ht = convert_fasta_to_table(tl_path, GENCODE_TRANSLATIONS_COLNAMES)
+            tl_ht = tl_ht.checkpoint(tl_res.path, overwrite=overwrite)
+            logger.info(f"Translations table: {tl_ht.count()} rows")
 
-        cds_res = get_gencode_resource(version, "cds")
-        cds_ht = make_gencode_cds_table(tc_ht, tl_ht, gtf_ht)
-        cds_ht = cds_ht.checkpoint(cds_res.path, overwrite=overwrite)
-        logger.info(f"CDS table: {cds_ht.count()} rows")
+            cds_res = get_gencode_resource(version, "cds")
+            cds_ht = make_gencode_cds_table(tc_ht, tl_ht, gtf_ht)
+            cds_ht = cds_ht.checkpoint(cds_res.path, overwrite=overwrite)
+            logger.info(f"CDS table: {cds_ht.count()} rows")
 
     if args.build_gencode_positions:
-        version = args.gencode_version
-        logger.info(f"Building GENCODE {version} positions table...")
-        cds_res = get_gencode_resource(version, "cds")
-        pos_res = get_gencode_resource(version, "positions")
-        ht = explode_gencode_positions(cds_res.ht())
-        ht = ht.checkpoint(pos_res.path, overwrite=overwrite)
-        logger.info(f"Positions table: {ht.count()} rows")
+        for version in args.gencode_versions:
+            logger.info(f"Building GENCODE {version} positions table...")
+            cds_res = get_gencode_resource(version, "cds")
+            pos_res = get_gencode_resource(version, "positions")
+            ht = explode_gencode_positions(cds_res.ht())
+            ht = ht.checkpoint(pos_res.path, overwrite=overwrite)
+            logger.info(f"Positions table: {ht.count()} rows")
 
     if args.build_gencode_cds_overlap:
-        version = args.gencode_version
-        logger.info(f"Building GENCODE {version} CDS overlap table...")
-        gtf_ht = import_gencode_gtf(get_gencode_input_path(version, "gtf"))
-        cds_overlap_res = get_gencode_resource(version, "cds_overlap")
-        ht = build_gencode_cds_overlap_ht(gtf_ht)
-        ht = ht.checkpoint(cds_overlap_res.path, overwrite=overwrite)
-        logger.info(f"CDS overlap: {ht.count()} loci")
+        for version in args.gencode_versions:
+            logger.info(f"Building GENCODE {version} CDS overlap table...")
+            gtf_ht = import_gencode_gtf(get_gencode_input_path(version, "gtf"))
+            cds_overlap_res = get_gencode_resource(version, "cds_overlap")
+            ht = build_gencode_cds_overlap_ht(gtf_ht)
+            ht = ht.checkpoint(cds_overlap_res.path, overwrite=overwrite)
+            logger.info(f"CDS overlap: {ht.count()} loci")
 
     if args.build_gencode_uniprot_map:
-        version = args.gencode_version
+        version = args.gencode_uniprot_map_version
         logger.info(f"Building GENCODE {version} UniProt map...")
         cds_ht = get_gencode_resource(version, "cds").ht()
 
         # Load and union all UniProt mapping HTs.
         hts = []
         for release in UNIPROT_RELEASES:
-            for db in ["sprot", "trembl"]:
+            for db in UNIPROT_DBS:
                 logger.info(f"Loading UniProt HT: {release}/{db}")
                 ht = get_uniprot_mapping(release, db).ht()
                 hts.append(ht.annotate(release=release, db=db))
@@ -209,32 +198,35 @@ def get_parser():
         action="store_true",
     )
 
-    # UniProt isoform mappings
+    # TrEMBL DAT human extraction.
     parser.add_argument(
-        "--extract-uniprot-human-dat",
+        "--extract-trembl-uniprot-human-dat",
         help="Extract human entries from a UniProt TrEMBL DAT file.",
         action="store_true",
+    )
+    parser.add_argument(
+        "--extract-human-trembl-release",
+        help="UniProt release for --extract-trembl-uniprot-human-dat.",
+        default=None,
+        choices=UNIPROT_DAT_RELEASES,
     )
     parser.add_argument(
         "--uniprot-local-input-path",
         help="Path to a local copy of the TrEMBL DAT file (skips GCS download).",
         default=None,
     )
+
+    # UniProt mappings.
     parser.add_argument(
-        "--build-uniprot-isoform-map",
+        "--build-uniprot-map",
         help="Build UniProt isoform mapping tables from XML/DAT files.",
         action="store_true",
     )
     parser.add_argument(
-        "--uniprot-release",
-        help="UniProt release for isoform mapping (e.g., 2021_04).",
-        default=None,
-        choices=UNIPROT_RELEASES,
-    )
-    parser.add_argument(
-        "--uniprot-release2",
-        help="Second UniProt release (for joining mappings).",
-        default=None,
+        "--uniprot-releases",
+        help="UniProt release(s) for isoform mapping (default: all).",
+        nargs="+",
+        default=UNIPROT_RELEASES,
         choices=UNIPROT_RELEASES,
     )
     parser.add_argument(
@@ -243,23 +235,13 @@ def get_parser():
         default=None,
         help="Limit the number of human entries to process (for testing).",
     )
-    parser.add_argument(
-        "--uniprot-parse-features",
-        help="Parse FT (Feature Table) lines from UniProt files.",
-        action="store_true",
-    )
-    parser.add_argument(
-        "--join-uniprot-mappings",
-        help="Join two UniProt isoform mapping releases.",
-        action="store_true",
-    )
 
-    # GENCODE tables
+    # GENCODE tables.
     parser.add_argument(
         "--build-gencode-transcripts",
         help=(
             "Build GENCODE transcript-level tables (transcripts, translations, CDS)\n"
-            "from FASTA and GTF inputs for the specified version."
+            "from FASTA and GTF inputs for the specified version(s)."
         ),
         action="store_true",
     )
@@ -277,11 +259,14 @@ def get_parser():
         action="store_true",
     )
     parser.add_argument(
-        "--gencode-version",
-        help="GENCODE version to use (default: v39).",
-        default="v39",
+        "--gencode-versions",
+        help="GENCODE version(s) to process (default: all).",
+        nargs="+",
+        default=GENCODE_VERSIONS,
         choices=GENCODE_VERSIONS,
     )
+
+    # GENCODE-UniProt map.
     parser.add_argument(
         "--build-gencode-uniprot-map",
         help=(
@@ -291,8 +276,14 @@ def get_parser():
         ),
         action="store_true",
     )
+    parser.add_argument(
+        "--gencode-uniprot-map-version",
+        help="GENCODE version for --build-gencode-uniprot-map (default: v39).",
+        default=LINKER_GENCODE_VERSION,
+        choices=GENCODE_VERSIONS,
+    )
 
-    # Missense transcript linker
+    # Missense transcript linker.
     parser.add_argument(
         "--build-missense-linker",
         help=(
