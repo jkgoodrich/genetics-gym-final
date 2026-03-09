@@ -377,7 +377,6 @@ def make_gencode_uniprot_map(ht, uniprot_hts):
     :return: Hail Table with added ``uniprot_matches`` field.
     """
     uniprot_hts = [uniprot_ht.key_by() for uniprot_ht in uniprot_hts]
-
     uniprot_ht = uniprot_hts[0].union(*uniprot_hts[1:])
 
     # Group by sequence → collect all matching UniProt entries per sequence.
