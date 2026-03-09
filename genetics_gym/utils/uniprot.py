@@ -1437,6 +1437,19 @@ def make_uniprot_isoform_mapping(
         features_ht = features_ht.key_by("entry_id")
         ht = ht.annotate(features=features_ht[ht.id].features)
         logger.info("Features joined successfully.")
+        # Cast features.start/end to str — impute=True may infer int32 or
+        # str depending on the file, causing union failures across DBs.
+        ht = ht.annotate(
+            features=ht.features.map(
+                lambda f: f.annotate(start=hl.str(f.start), end=hl.str(f.end))
+            )
+        )
+
+    # Cast protein_existence to str for the same reason.
+    ht = ht.annotate(protein_existence=hl.str(ht.protein_existence))
+
+    # Drop rows without a sequence (e.g. entries missing isoform FASTA data).
+    ht = ht.filter(hl.is_defined(ht.sequence))
 
     return ht
 
