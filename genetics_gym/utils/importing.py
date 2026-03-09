@@ -22,7 +22,7 @@ from genetics_gym.resources.constants import (
     UNIPROT_ID_FIELD,
     UNIPROT_ISOFORM_FIELD,
 )
-from genetics_gym.resources.resources import (
+from genetics_gym.resources.paths import (
     AM_AA_SUBSTITUTIONS_PATH,
     AM_ISOFORMS_PATH,
     CADD_PATH,
@@ -30,13 +30,15 @@ from genetics_gym.resources.resources import (
     ESM1B_PATH,
     GPN_MSA_PATH,
     MISFIT_PATH,
-    MPC,
-    PHYLOP,
     POPEVE_PATH,
     PRIMATEAI3D_PATH,
+    REVEL_PATH,
+)
+from genetics_gym.resources.resources import (
+    MPC,
+    PHYLOP,
     PROTEINMPNN,
     RASP,
-    REVEL_PATH,
     get_gencode_resource,
     get_uniprot_mapping,
 )
@@ -71,12 +73,8 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             },
             "parse_func": parse_esm1b,
             "repartition_partitions": 1000,
-            "select_fields": [
-                "original_uniprot_isoform_id",
-                UNIPROT_ID_FIELD,
-                # uniprot_isoform is a key field after key_by — not re-selectable
-                *SCORE_FIELDS["esm1b"],
-            ],
+            "key_by_fields": ["uniprot", AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD],
+            "select_fields": [*SCORE_FIELDS["esm1b"]],
             "rename_fields": {"esm_score": ESM1B_SCORE_FIELD},
         },
         "rasp": {
@@ -332,14 +330,10 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
     """
     Parse the ESM1b score.
 
+    Performs basic type casting only. UniProt isoform resolution is handled
+    separately by ``map_esm1b`` in ``utils/mapping.py``.
+
     Original file format (example filename: O75030_LLR.txt.bgz)::
-
-        aa_alt    aa_pos    aa_ref    esm_score    uniprot
-        A         1         M         -7.342       O75030
-        C         1         M         -8.368       O75030
-        D         1         M         -7.976       O75030
-
-    Expected `ht` input format::
 
         aa_alt    aa_pos    aa_ref    esm_score    uniprot
         A         1         M         -7.342       O75030
@@ -352,47 +346,21 @@ def parse_esm1b(ht: hl.Table) -> hl.Table:
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
-            'uniprot_isoform': str
-            'original_uniprot_isoform_id': str
-            'uniprot_id': str
+            'uniprot': str
             'esm1b': float64
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_isoform']
+        Key: ['uniprot', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
         - This score includes values for all isoforms of the protein.
-        - The Uniprot release used for this score was the 2021_04 release.
-        - Only Swiss-Prot entries were included in this score, no TrEMBL.
-        - The 'uniprot' field is the Uniprot isoform ID for all non-canonical isoforms,
-          but the canonical isoform has the Uniprot ID without the isoform number.
+        - The ``uniprot`` field is the UniProt isoform ID for non-canonical
+          isoforms, but the bare accession for canonical isoforms.
         - The amino acid position is 1-based.
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the ESM1b score.
     """
-    # ESM1B was scored using the UniProt 2021_04 Swiss-Prot release.
-    # Key the sprot HT to match ESM1B's raw 'uniprot' field format:
-    #   - canonical isoforms: bare accession (e.g. "O75030")
-    #   - non-canonical isoforms: full isoform ID (e.g. "O75030-2")
-    uniprot_ht = get_uniprot_mapping("2021_04", "sprot").ht()
-    map_ht = uniprot_ht.key_by(
-        esm1b_uniprot_id=hl.if_else(
-            uniprot_ht.isoform_canonical,
-            uniprot_ht.uniprot_id,
-            hl.or_else(uniprot_ht.uniprot_isoform_id, uniprot_ht.uniprot_id),
-        )
-    ).cache()
-
-    keyed_map = map_ht[ht.uniprot]
-    ht = ht.annotate(
-        **{
-            UNIPROT_ID_FIELD: keyed_map.uniprot_id,
-            UNIPROT_ISOFORM_FIELD: keyed_map.uniprot_isoform_id,
-        },
-        original_uniprot_isoform_id=ht.uniprot,
-    )
-
     return ht
 
 
