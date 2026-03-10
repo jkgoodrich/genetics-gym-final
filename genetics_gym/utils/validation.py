@@ -221,10 +221,11 @@ def validate_esm1b_uniprot_mapping(ht: hl.Table) -> hl.Table:
     Compares against the UniProt sprot HT for the associated UniProt release and
     database (e.g. "2021_04" and "sprot" for ESM1B).
 
-    :param ht: The ESM1B HT with ``uniprot_map_id``, ``aa_pos``, ``aa_ref``, ``aa_alt``,
-    ``uniprot_id``, ``uniprot_isoform_id``, and ``original_uniprot_isoform_id`` fields.
-    :return: The ESM1B HT with ``resolved``, ``uniprot_seq_len``, ``uniprot_found``,
-    and ``seq_len_match`` fields.
+    :param ht: The mapped ESM1B HT with ``uniprot_map_id``, ``aa_pos``,
+        ``aa_ref``, ``aa_alt``, ``uniprot_id``, ``uniprot_isoform``, and
+        ``original_uniprot_isoform_id`` fields.
+    :return: Protein-level HT grouped by ``uniprot_map_id`` with ``resolved``,
+        ``uniprot_seq_len``, ``uniprot_found``, and ``seq_len_match`` fields.
     """
     ht = (
         ht.group_by("uniprot_map_id")
