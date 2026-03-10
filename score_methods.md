@@ -8,7 +8,7 @@ This document describes each variant effect prediction score imported by `data_p
 
 | Score | Key Group | Proteins / Genes | Variants | UniProt Version | Ensembl / GENCODE | Genome Build | Paper | Software / Data |
 |---|---|---|---|---|---|---|---|---|
-| ESM1b | aa_pos, aa_ref, aa_alt, uniprot_isoform | 42,286 isoforms | 486,678,080 | 2021_04 (Swiss-Prot + TrEMBL); isoform mapping from 2022_01 | -- | -- | [Brandes et al. 2023](https://doi.org/10.1038/s41588-023-01465-0) | [GitHub](https://github.com/ntranoslab/esm-variants) |
+| ESM1b | uniprot_map_id, aa_pos, aa_ref, aa_alt | 42,286 isoforms | 486,678,080 | 2021_04 (Swiss-Prot) | -- | -- | [Brandes et al. 2023](https://doi.org/10.1038/s41588-023-01465-0) | [GitHub](https://github.com/ntranoslab/esm-variants) |
 | MisFit | aa_pos, aa_ref, aa_alt, uniprot_id | 18,662 proteins | 62,950,093 (after dedup) | 2021_04 (Swiss-Prot + TrEMBL) | Ensembl 104 / GENCODE v38 | GRCh38 | [Zhao et al. 2025](https://doi.org/10.1038/s41467-025-59937-2) | [GitHub](https://github.com/ShenLab/MisFit) |
 | RaSP | aa_pos, aa_ref, aa_alt, uniprot_id | 20,504 proteins | 227,747,600 | 2021_02 (Swiss-Prot + TrEMBL) | -- | -- | [Blaabjerg et al. 2023](https://doi.org/10.7554/eLife.82593) | [GitHub](https://github.com/KULL-Centre/_2022_ML-ddG-Blaabjerg) |
 | ProteinMPNN | aa_pos, aa_ref, aa_alt, uniprot_id | 20,296 proteins | 221,282,586 | 2021_02 | -- | -- | [Dauparas et al. 2022](https://doi.org/10.1126/science.add2187) | [GitHub](https://github.com/dauparas/ProteinMPNN) |
@@ -34,7 +34,7 @@ This document describes each variant effect prediction score imported by `data_p
 #### Import
 
 - **Score field:** `esm1b`
-- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_isoform]`
+- **Imported key:** `[aa_pos, aa_ref, aa_alt, uniprot]`
 - **Directionality:** Higher = less deleterious
 - **Input format:** Tab-separated, one file per UniProt entry (e.g. `O75030_LLR.txt.bgz`)
 
@@ -44,10 +44,35 @@ This document describes each variant effect prediction score imported by `data_p
   ```
 
 - **UniProt version:** 2021_04 release (Nov 2021), Swiss-Prot only (no TrEMBL). The paper states sequences were taken "in February 2022", which is consistent with the 2021_04 release being the latest available at that time (2022_01 was released Feb 23, 2022). The specific release version and Swiss-Prot restriction were determined from examining the precomputed data, not stated explicitly in the paper.
-- **Isoform handling:** Includes all isoforms. The `uniprot` field is the isoform ID for non-canonical isoforms (e.g. `O75030-2`), but canonical isoforms use the bare UniProt ID (no `-1` suffix). A mapping table from the 2022_01 UniProt release resolves canonical isoform IDs. ~1.8 million variants across ~9,000 genes were identified as "isoform-sensitive" (damaging in certain isoforms while neutral in others).
+- **Isoform handling:** Includes all isoforms. The raw `uniprot` field uses bare accessions for canonical isoforms (e.g. `O75030`) and full isoform IDs for non-canonical isoforms (e.g. `O75030-2`). UniProt resolution is deferred to the mapping step. ~1.8 million variants across ~9,000 genes were identified as "isoform-sensitive" (damaging in certain isoforms while neutral in others).
 - **Genome build:** None (purely protein-level score, no genomic coordinates)
 - **Position:** 1-based amino acid position
 - **Source:** `gs://missense-scoring/esm1b-650m-brandes/proc/*.txt.bgz`
+
+#### Mapping
+
+- **Mapped key:** `[uniprot_map_id, aa_pos, aa_ref, aa_alt]`
+- **Function:** `map_esm1b()` in `genetics_gym/utils/mapping.py`
+- **UniProt HT:** 2021_04 Swiss-Prot isoform mapping HT (from `make_uniprot_isoform_mapping`), keyed to match ESM1b's raw `uniprot` field format: bare accession for canonical isoforms, full isoform ID for non-canonical.
+- **Fields added:**
+  - `uniprot_map_id`: the UniProt HT `id` field (e.g. `"O75030-1"`), used as lookup key for validation
+  - `uniprot_id`: bare UniProt accession (e.g. `"O75030"`)
+  - `uniprot_isoform`: resolved isoform ID (e.g. `"O75030-1"`)
+  - `original_uniprot_isoform_id`: the original raw `uniprot` value before mapping
+- **Output:** `gs://gnomad-julia/genetics_gym/mapped_vsm/esm1b.ht`
+
+#### Validation
+
+- **Function:** `validate_esm1b_uniprot_mapping()` in `genetics_gym/utils/validation.py`
+- **Method:** Groups mapped ESM1b HT by `uniprot_map_id`, aggregates `max(aa_pos)`, then looks up each entry in the 2021_04 sprot HT (keyed by `id`) to compare sequence lengths.
+- **Results (2021_04 sprot):**
+  - Total UniProt isoforms in sprot HT: 42,463
+  - ESM1b proteins (unique `uniprot_map_id`): 42,286
+  - Found in UniProt HT: 42,286 (100%)
+  - Sequence length match: 42,286 (100%)
+  - Sequence length mismatch: 0
+  - Not found in UniProt HT: 0
+  - UniProt isoforms missing from ESM1b: 65 (0.15%) — includes single-isoform entries without isoform FASTA data (e.g. P0DOX2–P0DOX8 immunoglobulin light chains), multi-isoform proteins entirely absent (e.g. P49895 with 7 isoforms, Q16881 with 7 isoforms), and individual non-canonical isoforms (e.g. O00468-2, Q7RTX1-4)
 
 #### Method
 
@@ -613,6 +638,20 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 | GPN-MSA | `gpn_msa_score` | Yes (but `constants.py` currently has `False` — see GPN-MSA section for details) |
 | MPC | `mpc` | No |
 | phyloP | `phylop` | No (per-position conservation; positive = conserved = likely damaging; not allele-specific) |
+
+---
+
+## UniProt Isoform Mapping Tables
+
+Built by `data_preprocessing/create_linkers.py --build-uniprot-map`. Each release produces a sprot HT and a trembl HT. All are written to `gs://gnomad-julia/genetics_gym/resources/uniprot/`. Rows without a sequence (e.g. single-isoform entries missing isoform FASTA data) are filtered out at the end of `make_uniprot_isoform_mapping`.
+
+| Release | sprot | trembl | union |
+|---------|-------|--------|-------|
+| 2021_02 | 42,492 | 175,811 | 218,303 |
+| 2021_03 | 42,478 | 181,869 | 224,347 |
+| 2021_04 | 42,463 | 183,431 | 225,894 |
+| 2022_02 | 42,499 | 184,615 | 227,114 |
+| 2025_10 | 42,652 | 184,808 | 227,460 |
 
 ---
 

@@ -247,8 +247,8 @@ def validate_esm1b_uniprot_mapping(ht: hl.Table) -> hl.Table:
     db = esm1b_uniprot["dbs"][0]
     uniprot_ht = get_uniprot_mapping(release, db).ht()
     n_uniprot = uniprot_ht.count()
-    uniprot_ht = uniprot_ht.select(uniprot_seq_len=uniprot_ht.sequence.length())
-    keyed_uniprot_seq_len = uniprot_ht[ht.uniprot_map_id].uniprot_seq_len
+    uniprot_ht = uniprot_ht.key_by("id").select("sequence").cache()
+    keyed_uniprot_seq_len = uniprot_ht[ht.uniprot_map_id].sequence.length()
 
     ht = ht.annotate(
         resolved=ht.original_uniprot_isoform_id != ht[UNIPROT_ISOFORM_FIELD],
