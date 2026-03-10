@@ -223,6 +223,17 @@ SCORE_KEY_GROUPS = {
 }
 """The key group for each score resource."""
 
+SCORE_UNIPROT_VERSIONS = {
+    "esm1b": {"release": "2021_04", "dbs": ["sprot"]},
+    "misfit": {"release": "2021_04", "dbs": ["sprot", "trembl"]},
+    "rasp": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
+    "cpt": {"release": "2022_02", "dbs": ["sprot", "trembl"]},
+    "proteinmpnn": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
+    "am_canonical": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
+    "am_isos": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
+}
+"""UniProt release and database(s) used by each score."""
+
 HIGHER_IS_LESS_DELETERIOUS = {
     "esm1b": {ESM1B_SCORE_FIELD: True},
     "misfit": {MISFIT_D_SCORE_FIELD: False, MISFIT_S_SCORE_FIELD: False},

@@ -11,6 +11,7 @@ from genetics_gym.resources.constants import (
     ENSEMBL_TRANSCRIPT_ID_FIELD,
     PAI3D_SCORE_FIELD,
     POPEVE_SCORE_FIELD,
+    SCORE_UNIPROT_VERSIONS,
     UNIPROT_ENTRY_FIELD,
     UNIPROT_ID_FIELD,
     UNIPROT_ISOFORM_FIELD,
@@ -215,45 +216,57 @@ def validate_esm1b_uniprot_mapping(ht: hl.Table) -> hl.Table:
     """
     Validate the ESM1B UniProt isoform mapping by comparing sequence lengths.
 
-    For each unique ESM1B protein, the max amino acid position is used as a proxy
-    for sequence length and compared against the sequence length from the UniProt
-    2021_04 sprot HT (the release used for ESM1B scoring). The sprot HT is keyed
-    to match ESM1B's raw ``uniprot`` field format (bare accession for canonical,
-    full isoform ID for non-canonical), the same keying used in ``parse_esm1b``.
+    Groups *ht* by ``uniprot_map_id``, aggregates max ``aa_pos``, and returns
+    ``resolved``, ``uniprot_seq_len``, ``uniprot_found``, and ``seq_len_match``.
+    Compares against the UniProt sprot HT for the associated UniProt release and
+    database (e.g. "2021_04" and "sprot" for ESM1B).
+
+    :param ht: The ESM1B HT with ``uniprot_map_id``, ``aa_pos``, ``aa_ref``, ``aa_alt``,
+    ``uniprot_id``, ``uniprot_isoform_id``, and ``original_uniprot_isoform_id`` fields.
+    :return: The ESM1B HT with ``resolved``, ``uniprot_seq_len``, ``uniprot_found``,
+    and ``seq_len_match`` fields.
     """
-    # Summarize per-protein: max aa_pos and the mapped uniprot_id / isoform.
-    protein_ht = ht.group_by(
-        "original_uniprot_isoform_id",
-    ).aggregate(
-        max_aa_pos=hl.agg.max(ht[AA_POS_FIELD]),
-        **{
-            UNIPROT_ISOFORM_FIELD: hl.agg.take(ht[UNIPROT_ISOFORM_FIELD], 1)[0],
-            UNIPROT_ID_FIELD: hl.agg.take(ht[UNIPROT_ID_FIELD], 1)[0],
-        },
-    )
-
-    # Key the sprot HT to match ESM1B's original_uniprot_isoform_id format:
-    #   canonical → bare accession, non-canonical → full isoform ID.
-    # This is the same keying used in parse_esm1b.
-    uniprot_ht = get_uniprot_mapping("2021_04", "sprot").ht()
-    map_ht = uniprot_ht.key_by(
-        esm1b_uniprot_id=hl.if_else(
-            uniprot_ht.isoform_canonical,
-            uniprot_ht.uniprot_id,
-            hl.or_else(uniprot_ht.uniprot_isoform_id, uniprot_ht.uniprot_id),
+    ht = (
+        ht.group_by("uniprot_map_id")
+        .aggregate(
+            max_aa_pos=hl.agg.max(ht[AA_POS_FIELD]),
+            **{
+                UNIPROT_ID_FIELD: hl.agg.take(ht[UNIPROT_ID_FIELD], 1)[0],
+                UNIPROT_ISOFORM_FIELD: hl.agg.take(ht[UNIPROT_ISOFORM_FIELD], 1)[0],
+            },
+            original_uniprot_isoform_id=hl.agg.take(ht.original_uniprot_isoform_id, 1)[
+                0
+            ],
         )
-    ).select("sequence")
-
-    protein_ht = protein_ht.annotate(
-        resolved=~protein_ht.original_uniprot_isoform_id.contains("-"),
-        uniprot_seq_len=hl.len(map_ht[protein_ht.original_uniprot_isoform_id].sequence),
+        .cache()
     )
-    protein_ht = protein_ht.annotate(
-        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
-        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    esm1b_ids_ht = ht.select()
+
+    esm1b_uniprot = SCORE_UNIPROT_VERSIONS["esm1b"]
+    release = esm1b_uniprot["release"]
+    db = esm1b_uniprot["dbs"][0]
+    uniprot_ht = get_uniprot_mapping(release, db).ht()
+    n_uniprot = uniprot_ht.count()
+    uniprot_ht = uniprot_ht.select(uniprot_seq_len=uniprot_ht.sequence.length())
+    keyed_uniprot_seq_len = uniprot_ht[ht.uniprot_map_id].uniprot_seq_len
+
+    ht = ht.annotate(
+        resolved=ht.original_uniprot_isoform_id != ht[UNIPROT_ISOFORM_FIELD],
+        uniprot_seq_len=keyed_uniprot_seq_len,
+        uniprot_found=hl.is_defined(keyed_uniprot_seq_len),
+        seq_len_match=ht.max_aa_pos == keyed_uniprot_seq_len,
     )
 
-    return protein_ht.key_by("original_uniprot_isoform_id")
+    # Reverse coverage: how many UniProt isoforms are missing from ESM1B?
+    n_missing = uniprot_ht.anti_join(esm1b_ids_ht).count()
+    logger.info(
+        f"UniProt {release} {db} coverage:\n"
+        f"  Total UniProt isoforms:     {n_uniprot}\n"
+        f"  Present in ESM1B:           {n_uniprot - n_missing}\n"
+        f"  Missing from ESM1B:         {n_missing}"
+    )
+
+    return ht
 
 
 def validate_misfit_uniprot_mapping(ht: hl.Table) -> hl.Table:
