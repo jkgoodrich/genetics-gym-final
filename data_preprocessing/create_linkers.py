@@ -87,11 +87,12 @@ def main(args):
                     test_size=args.uniprot_test_size,
                     parse_features=True,
                 )
-                hts.append(ht)
-                ht.write(
+                ht = ht.annotate(release=release, db=db)
+                ht = ht.checkpoint(
                     get_uniprot_mapping(release, db).path,
                     overwrite=overwrite,
                 )
+                hts.append(ht)
                 logger.info(f"Finished mapping for release {release}, db {db}")
 
             ht = hts[0].union(hts[1])
@@ -141,18 +142,12 @@ def main(args):
     if args.build_gencode_uniprot_map:
         version = args.gencode_uniprot_map_version
         logger.info(f"Building GENCODE {version} UniProt map...")
-        cds_ht = get_gencode_resource(version, "cds").ht()
-
-        # Load and union all UniProt mapping HTs.
-        hts = []
-        for release in UNIPROT_RELEASES:
-            for db in UNIPROT_DBS:
-                logger.info(f"Loading UniProt HT: {release}/{db}")
-                ht = get_uniprot_mapping(release, db).ht()
-                hts.append(ht.annotate(release=release, db=db))
-
-        ht = make_gencode_uniprot_map(cds_ht, hts)
+        ht = make_gencode_uniprot_map(
+            get_gencode_resource(version, "cds").ht(),
+            [get_uniprot_mapping(release).ht() for release in UNIPROT_RELEASES],
+        )
         ht.write(get_gencode_resource(version, "uniprot_map").path, overwrite=overwrite)
+        logger.info(f"Finished building GENCODE {version} UniProt map")
 
     if args.build_missense_linker:
         logger.info("Building missense transcript linker...")

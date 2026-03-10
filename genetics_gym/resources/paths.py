@@ -87,6 +87,9 @@ CADD_PATH = "gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz"
 IMPORTED_VSM_PATH = "gs://gnomad-julia/genetics_gym/imported_vsm"
 """Base path for checkpoint HTs written by import_vsm.py."""
 
+MAPPED_VSM_PATH = "gs://gnomad-julia/genetics_gym/mapped_vsm"
+"""Base path for mapped HTs written by map_vsm.py."""
+
 VSM_VALIDATION_PATH = "gs://gnomad-julia/genetics_gym/vsm_validation"
 """Base path for validation HTs written by validate_vsm.py."""
 
