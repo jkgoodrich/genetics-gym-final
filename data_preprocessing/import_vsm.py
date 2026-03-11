@@ -18,8 +18,19 @@ from genetics_gym.resources.paths import (
     VSM_VALIDATION_PATH,
 )
 from genetics_gym.resources.resources import get_uniprot_mapping
-from genetics_gym.utils.importing import get_scores_config, import_score
-from genetics_gym.utils.mapping import map_esm1b
+from genetics_gym.utils.importing import (
+    get_af_db_v2_uniprot_ids,
+    get_scores_config,
+    import_score,
+)
+from genetics_gym.utils.mapping import (
+    map_bare_uniprot,
+    map_cpt,
+    map_esm1b,
+    map_misfit,
+    map_proteinmpnn,
+    map_rasp,
+)
 from genetics_gym.utils.validation import (
     COVERAGE_VALIDATORS,
     SEQUENCE_VALIDATORS,
@@ -36,6 +47,11 @@ logger.setLevel(logging.INFO)
 
 MAPPERS = {
     "esm1b": (map_esm1b, "ESM1B"),
+    "misfit": (map_misfit, "MisFit"),
+    "rasp": (map_rasp, "RaSP"),
+    "cpt": (map_cpt, "CPT"),
+    "proteinmpnn": (map_proteinmpnn, "ProteinMPNN"),
+    "am_canonical": (map_bare_uniprot, "AlphaMissense canonical"),
 }
 """Registry of mapping functions: {resource: (map_func, label)}."""
 
@@ -52,6 +68,11 @@ def main(args):
     resources = args.resources
     if args.all_resources:
         resources = list(scores_config.keys())
+
+    # Load AlphaFold DB v2 UniProt IDs once if needed for RaSP/ProteinMPNN filtering.
+    af_v2_ids = None
+    if resources and {"rasp", "proteinmpnn"} & set(resources):
+        af_v2_ids = get_af_db_v2_uniprot_ids()
 
     for r in resources or []:
         # -- Import --
@@ -89,11 +110,24 @@ def main(args):
                 ht = hl.read_table(f"{IMPORTED_VSM_PATH}/{r}.ht")
 
             uniprot_config = SCORE_UNIPROT_VERSIONS[r]
-            release = uniprot_config["release"]
-            db = uniprot_config["dbs"][0]
-            uniprot_ht = get_uniprot_mapping(release, db).ht()
+            uniprot_ht = get_uniprot_mapping(
+                uniprot_config["release"], uniprot_config["db"]
+            ).ht()
 
-            ht = map_func(ht, uniprot_ht)
+            # For RaSP/ProteinMPNN, filter UniProt HT to AlphaFold DB v2 proteins.
+            if r in ("rasp", "proteinmpnn") and af_v2_ids is not None:
+                uniprot_ht = uniprot_ht.filter(
+                    hl.is_defined(af_v2_ids[uniprot_ht.uniprot_id])
+                )
+
+            if r in ("rasp", "proteinmpnn"):
+                fallback_uniprot_ht = get_uniprot_mapping("2021_03", None).ht()
+                ht = map_func(ht, uniprot_ht, fallback_uniprot_ht)
+            elif r == "cpt":
+                fallback_uniprot_ht = get_uniprot_mapping("2022_02", None).ht()
+                ht = map_func(ht, uniprot_ht, fallback_uniprot_ht)
+            else:
+                ht = map_func(ht, uniprot_ht)
             ht = ht.checkpoint(
                 f"{MAPPED_VSM_PATH}/{r}.ht",
                 overwrite=overwrite,
@@ -110,37 +144,42 @@ def main(args):
                 )
                 ht = hl.read_table(input_path)
 
+            # Each validator produces a different output schema, so use
+            # separate variables to avoid overwriting the input HT.
             if r in VALIDATORS:
                 validate_func, vlabel = VALIDATORS[r]
                 logger.info(f"Validating {vlabel} UniProt mapping...")
-                ht = validate_func(ht)
-                ht = ht.checkpoint(
+                validate_kwargs = {}
+                if r in ("rasp", "proteinmpnn") and af_v2_ids is not None:
+                    validate_kwargs["af_v2_ids"] = af_v2_ids
+                val_ht = validate_func(ht, **validate_kwargs)
+                val_ht = val_ht.checkpoint(
                     f"{VSM_VALIDATION_PATH}/{r}_uniprot_mapping.ht",
                     overwrite=overwrite,
                 )
                 log_uniprot_validation_summary(
-                    ht, vlabel, query_reasons=args.query_reasons
+                    val_ht, vlabel, query_reasons=args.query_reasons
                 )
 
             if r in COVERAGE_VALIDATORS:
                 validate_func, log_func, vlabel = COVERAGE_VALIDATORS[r]
                 logger.info(f"Validating {vlabel} coverage...")
-                ht = validate_func(ht)
-                ht = ht.checkpoint(
+                cov_ht = validate_func(ht)
+                cov_ht = cov_ht.checkpoint(
                     f"{VSM_VALIDATION_PATH}/{r}_coverage.ht",
                     overwrite=overwrite,
                 )
-                log_func(ht, vlabel)
+                log_func(cov_ht, vlabel)
 
             if r in SEQUENCE_VALIDATORS:
                 validate_func, log_func, vlabel = SEQUENCE_VALIDATORS[r]
                 logger.info(f"Validating {vlabel} sequence → UniProt mapping...")
-                ht = validate_func(ht)
-                ht = ht.checkpoint(
+                seq_ht = validate_func(ht)
+                seq_ht = seq_ht.checkpoint(
                     f"{VSM_VALIDATION_PATH}/{r}_sequence.ht",
                     overwrite=overwrite,
                 )
-                log_func(ht, vlabel)
+                log_func(seq_ht, vlabel)
 
 
 def get_parser():

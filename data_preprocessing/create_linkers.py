@@ -71,27 +71,30 @@ def main(args):
         for release in args.uniprot_releases:
             hts = []
             for db in UNIPROT_DBS:
-                input_path = get_uniprot_input_path(release, db)
-                tag_prefix = get_uniprot_xml_tag_prefix(release)
-                logger.info(
-                    f"Creating UniProt isoform mapping for release {release}, db {db}..."
-                )
-                ht = make_uniprot_isoform_mapping(
-                    input_path,
-                    tag_prefix=tag_prefix,
-                    isoform_fasta_path=(
-                        get_uniprot_isoform_fasta_path(release)
-                        if db == "sprot"
-                        else None
-                    ),
-                    test_size=args.uniprot_test_size,
-                    parse_features=True,
-                )
-                ht = ht.annotate(release=release, db=db)
-                ht = ht.checkpoint(
-                    get_uniprot_mapping(release, db).path,
-                    overwrite=overwrite,
-                )
+                if db == "sprot":
+                    input_path = get_uniprot_input_path(release, db)
+                    tag_prefix = get_uniprot_xml_tag_prefix(release)
+                    logger.info(
+                        f"Creating UniProt isoform mapping for release {release}, db {db}..."
+                    )
+                    ht = make_uniprot_isoform_mapping(
+                        input_path,
+                        tag_prefix=tag_prefix,
+                        isoform_fasta_path=(
+                            get_uniprot_isoform_fasta_path(release)
+                            if db == "sprot"
+                            else None
+                        ),
+                        test_size=args.uniprot_test_size,
+                        parse_features=True,
+                    )
+                    ht = ht.annotate(release=release, db=db)
+                    ht = ht.checkpoint(
+                        get_uniprot_mapping(release, db).path,
+                        overwrite=overwrite,
+                    )
+                else:
+                    ht = get_uniprot_mapping(release, db).ht()
                 hts.append(ht)
                 logger.info(f"Finished mapping for release {release}, db {db}")
 

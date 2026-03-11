@@ -1451,6 +1451,12 @@ def make_uniprot_isoform_mapping(
     # Drop rows without a sequence (e.g. entries missing isoform FASTA data).
     ht = ht.filter(hl.is_defined(ht.sequence))
 
+    # Drop cross-reference duplicate rows where the isoform ID prefix doesn't
+    # match the row's uniprot_id (e.g. id="G9CGD6-2" under uniprot_id="Q6P9H4").
+    # These are merged/demerged entries sharing the same isoform sequence across
+    # multiple accessions. Keeps exactly one row per isoform ID.
+    ht = ht.filter(ht.id.split("-")[0] == ht.uniprot_id)
+
     return ht
 
 
@@ -1916,6 +1922,10 @@ def join_uniprot_isoform_mappings(
     # Filter out rows with missing sequences (required for matching).
     ht1 = ht1.filter(hl.is_defined(ht1.sequence))
     ht2 = ht2.filter(hl.is_defined(ht2.sequence))
+
+    # Drop cross-reference duplicate rows (same isoform ID under multiple accessions).
+    ht1 = ht1.filter(ht1.id.split("-")[0] == ht1.uniprot_id)
+    ht2 = ht2.filter(ht2.id.split("-")[0] == ht2.uniprot_id)
 
     filtered_count_1 = ht1.count()
     filtered_count_2 = ht2.count()

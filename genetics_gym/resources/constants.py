@@ -77,7 +77,7 @@ AA_SUBSTITUTION_UNIPROT_ENTRY_KEY_FIELDS = [
     UNIPROT_ENTRY_FIELD,
 ]
 """The amino acid substitution UniProt entry key fields."""
-AA_SUBSTITUTION_UNIPROT_KEY_FIELDS = [*AA_SUBSTITUTION_KEY_FIELDS, UNIPROT_ID_FIELD]
+AA_SUBSTITUTION_UNIPROT_KEY_FIELDS = [UNIPROT_ID_FIELD, *AA_SUBSTITUTION_KEY_FIELDS]
 """The amino acid substitution UniProt key fields."""
 AA_SUBSTITUTION_UNIPROT_ISOFORM_KEY_FIELDS = [
     *AA_SUBSTITUTION_KEY_FIELDS,
@@ -85,8 +85,8 @@ AA_SUBSTITUTION_UNIPROT_ISOFORM_KEY_FIELDS = [
 ]
 """The amino acid substitution UniProt isoform key fields."""
 AA_SUBSTITUTION_TRANSCRIPT_KEY_FIELDS = [
-    *AA_SUBSTITUTION_KEY_FIELDS,
     ENSEMBL_TRANSCRIPT_ID_FIELD,
+    *AA_SUBSTITUTION_KEY_FIELDS,
 ]
 """The amino acid substitution UniProt transcript key fields."""
 VARIANT_UNIPROT_TRANSCRIPT_KEY_FIELDS = [
@@ -172,6 +172,16 @@ SIFT_SCORE_FIELD = "sift_score"
 """The SIFT score field."""
 PHYLOP_SCORE_FIELD = "phylop"
 """The phyloP score field."""
+EVE_STANDALONE_SCORE_FIELD = "eve_score"
+"""The standalone EVE score field (distinct from EVE within popEVE)."""
+MCAP_SCORE_FIELD = "mcap_score"
+"""The M-CAP score field."""
+MVP_SCORE_FIELD = "mvp_score"
+"""The MVP score field."""
+GMVP_SCORE_FIELD = "gmvp_score"
+"""The gMVP score field."""
+PRIMATEAI_SCORE_FIELD = "primateai_score"
+"""The PrimateAI score field (original PrimateAI, not PrimateAI-3D)."""
 
 SCORE_FIELDS = {
     "esm1b": [ESM1B_SCORE_FIELD],
@@ -190,6 +200,13 @@ SCORE_FIELDS = {
     "am_canonical": [AM_SCORE_FIELD],
     "sift": [SIFT_SCORE_FIELD],
     "phylop": [PHYLOP_SCORE_FIELD],
+    "eve": [EVE_STANDALONE_SCORE_FIELD],
+    "dbnsfp4": [
+        PRIMATEAI_SCORE_FIELD,
+        MCAP_SCORE_FIELD,
+        MVP_SCORE_FIELD,
+        GMVP_SCORE_FIELD,
+    ],
 }
 """The score fields in each score resource."""
 
@@ -210,27 +227,29 @@ SCORE_KEY_GROUPS = {
     "mpc": "variant_transcript",
     # AlphaMissense uses UniProt 2021_02 (confirmed by Zenodo metadata), GENCODE v32
     # (GRCh38). Isoforms keyed by transcript + aa substitution (no UniProt ID);
-    # canonical keyed by locus + alleles + uniprot_id + enst.
+    # canonical uses protein-level file, keyed by uniprot_id + aa substitution.
     "am_isos": "aa_substitution_transcript",
-    "am_canonical": "variant_uniprot_transcript",
-    "pai3d": "variant_transcript",
+    "am_canonical": "aa_substitution_uniprot",
+    "pai3d": "aa_substitution_transcript",
     "polyphen": "variant_transcript",
     "revel": "variant_transcript",
     "cadd": "variant",
     "gpn_msa": "variant",
     "sift": "variant_transcript",
     "phylop": "locus",
+    "eve": "aa_substitution_uniprot",
+    "dbnsfp4": "variant_transcript",
 }
 """The key group for each score resource."""
 
 SCORE_UNIPROT_VERSIONS = {
-    "esm1b": {"release": "2021_04", "dbs": ["sprot"]},
-    "misfit": {"release": "2021_04", "dbs": ["sprot", "trembl"]},
-    "rasp": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
-    "cpt": {"release": "2022_02", "dbs": ["sprot", "trembl"]},
-    "proteinmpnn": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
-    "am_canonical": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
-    "am_isos": {"release": "2021_02", "dbs": ["sprot", "trembl"]},
+    "esm1b": {"release": "2021_04", "db": "sprot"},
+    "misfit": {"release": "2022_02", "db": None},
+    "rasp": {"release": "2021_02", "db": None},
+    "cpt": {"release": "2021_02", "db": None},
+    "proteinmpnn": {"release": "2021_02", "db": None},
+    "am_canonical": {"release": "2021_02", "db": None},
+    "am_isos": {"release": "2021_02", "db": None},
 }
 """UniProt release and database(s) used by each score."""
 
@@ -261,5 +280,14 @@ HIGHER_IS_LESS_DELETERIOUS = {
     # phyloP: higher scores indicate more conservation, meaning a mutation is more
     # likely to be deleterious. Higher score = more deleterious.
     "phylop": {PHYLOP_SCORE_FIELD: False},
+    # EVE: higher scores indicate more pathogenic variants.
+    "eve": {EVE_STANDALONE_SCORE_FIELD: False},
+    # dbNSFP4: all four scores have higher = more deleterious.
+    "dbnsfp4": {
+        PRIMATEAI_SCORE_FIELD: False,
+        MCAP_SCORE_FIELD: False,
+        MVP_SCORE_FIELD: False,
+        GMVP_SCORE_FIELD: False,
+    },
 }
 """Whether higher scores are less deleterious for each score."""

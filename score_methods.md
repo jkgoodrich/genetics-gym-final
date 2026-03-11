@@ -9,14 +9,14 @@ This document describes each variant effect prediction score imported by `data_p
 | Score | Key Group | Proteins / Genes | Variants | UniProt Version | Ensembl / GENCODE | Genome Build | Paper | Software / Data |
 |---|---|---|---|---|---|---|---|---|
 | ESM1b | uniprot_map_id, aa_pos, aa_ref, aa_alt | 42,286 isoforms | 486,678,080 | 2021_04 (Swiss-Prot) | -- | -- | [Brandes et al. 2023](https://doi.org/10.1038/s41588-023-01465-0) | [GitHub](https://github.com/ntranoslab/esm-variants) |
-| MisFit | aa_pos, aa_ref, aa_alt, uniprot_id | 18,662 proteins | 62,950,093 (after dedup) | 2021_04 (Swiss-Prot + TrEMBL) | Ensembl 104 / GENCODE v38 | GRCh38 | [Zhao et al. 2025](https://doi.org/10.1038/s41467-025-59937-2) | [GitHub](https://github.com/ShenLab/MisFit) |
-| RaSP | aa_pos, aa_ref, aa_alt, uniprot_id | 20,504 proteins | 227,747,600 | 2021_02 (Swiss-Prot + TrEMBL) | -- | -- | [Blaabjerg et al. 2023](https://doi.org/10.7554/eLife.82593) | [GitHub](https://github.com/KULL-Centre/_2022_ML-ddG-Blaabjerg) |
-| ProteinMPNN | aa_pos, aa_ref, aa_alt, uniprot_id | 20,296 proteins | 221,282,586 | 2021_02 | -- | -- | [Dauparas et al. 2022](https://doi.org/10.1126/science.add2187) | [GitHub](https://github.com/dauparas/ProteinMPNN) |
-| CPT | aa_pos, aa_ref, aa_alt, uniprot_entry | 18,602 proteins | 210,583,460 | May 2022 (2022_01 or 2022_02) | -- | -- | [Jagota et al. 2023](https://doi.org/10.1186/s13059-023-03024-6) | [GitHub](https://github.com/songlab-cal/CPT); [Zenodo](https://zenodo.org/records/8140323) |
+| MisFit | aa_pos, aa_ref, aa_alt, uniprot_id | 18,662 proteins | 62,950,093 (after dedup) | 2022_02 (Swiss-Prot + TrEMBL) | Ensembl 104 / GENCODE v38 | GRCh38 | [Zhao et al. 2025](https://doi.org/10.1038/s41467-025-59937-2) | [GitHub](https://github.com/ShenLab/MisFit) |
+| RaSP | aa_pos, aa_ref, aa_alt, uniprot_id | 20,504 proteins | 227,747,600 | 2021_02 (union, filtered to AlphaFold DB v2) | -- | -- | [Blaabjerg et al. 2023](https://doi.org/10.7554/eLife.82593) | [GitHub](https://github.com/KULL-Centre/_2022_ML-ddG-Blaabjerg) |
+| ProteinMPNN | aa_pos, aa_ref, aa_alt, uniprot_id | 20,296 proteins | 221,282,586 | 2021_02 (union, filtered to AlphaFold DB v2) | -- | -- | [Dauparas et al. 2022](https://doi.org/10.1126/science.add2187) | [GitHub](https://github.com/dauparas/ProteinMPNN) |
+| CPT | aa_pos, aa_ref, aa_alt, uniprot_entry | 18,602 proteins | 210,583,460 | 2021_02 (primary) + 2022_02 (fallback) | -- | -- | [Jagota et al. 2023](https://doi.org/10.1186/s13059-023-03024-6) | [GitHub](https://github.com/songlab-cal/CPT); [Zenodo](https://zenodo.org/records/8140323) |
 | popEVE | aa_pos, aa_ref, aa_alt | 18,313 NP accessions | 184,997,718 | -- | -- | -- | [Frazer et al. 2025](https://doi.org/10.1038/s41588-025-02400-1) | [GitHub](https://github.com/debbiemarkslab/popEVE); [Web](https://pop.evemodel.org) |
-| AlphaMissense (canonical) | aa_pos, aa_ref, aa_alt, uniprot_id | 20,516 proteins | 216,175,351 | 2021_02 | -- | -- | [Cheng et al. 2023](https://doi.org/10.1126/science.adg7492) | [GitHub](https://github.com/google-deepmind/alphamissense); [Zenodo](https://zenodo.org/records/10813168) |
-| AlphaMissense (isoforms) | aa_pos, aa_ref, aa_alt, enst | 63,035 transcripts | 421,312,320 | 2021_02 | Ensembl 98 / GENCODE v32 | -- | [Cheng et al. 2023](https://doi.org/10.1126/science.adg7492) | [GitHub](https://github.com/google-deepmind/alphamissense); [Zenodo](https://zenodo.org/records/10813168) |
-| PrimateAI-3D | aa_pos, aa_ref, aa_alt, enst | 19,068 transcripts | 63,302,208 | -- | Ensembl 101 / GENCODE v35 | -- | [Gao et al. 2023](https://doi.org/10.1126/science.abn8197) | [GitHub](https://github.com/Illumina/PrimateAI-3D); [Web](https://primateai3d.basespace.illumina.com/) |
+| AlphaMissense (canonical) | uniprot_id, aa_pos, aa_ref, aa_alt | 20,516 proteins | 216,175,351 | 2021_02 | -- | -- | [Cheng et al. 2023](https://doi.org/10.1126/science.adg7492) | [GitHub](https://github.com/google-deepmind/alphamissense); [Zenodo](https://zenodo.org/records/10813168) |
+| AlphaMissense (isoforms) | enst, aa_pos, aa_ref, aa_alt | 63,035 transcripts | 421,312,320 | 2021_02 | Ensembl 98 / GENCODE v32 | -- | [Cheng et al. 2023](https://doi.org/10.1126/science.adg7492) | [GitHub](https://github.com/google-deepmind/alphamissense); [Zenodo](https://zenodo.org/records/10813168) |
+| PrimateAI-3D | enst, aa_pos, aa_ref, aa_alt | 19,068 transcripts | 63,302,208 | -- | Ensembl 101 / GENCODE v35 | -- | [Gao et al. 2023](https://doi.org/10.1126/science.abn8197) | [GitHub](https://github.com/Illumina/PrimateAI-3D); [Web](https://primateai3d.basespace.illumina.com/) |
 | PolyPhen-2 v2.2.2 | locus, alleles, enst | 107,354 transcripts | 273,297,643 | -- | Ensembl 105 / GENCODE 39 (VEP v105) | GRCh38 | [Adzhubei et al. 2010](https://doi.org/10.1038/nmeth0410-248); [Adzhubei et al. 2013](https://doi.org/10.1002/0471142905.hg0720s76) | [Web](http://genetics.bwh.harvard.edu/pph2/) |
 | SIFT v5.2.2 | locus, alleles, enst | 103,767 transcripts | 270,062,117 | -- | Ensembl 105 / GENCODE 39 (VEP v105) | GRCh38 | [Ng & Henikoff 2003](https://doi.org/10.1093/nar/gkg509); [Kumar et al. 2009](https://doi.org/10.1038/nprot.2009.86) | [Web](https://sift.bii.a-star.edu.sg/sift4g/) |
 | REVEL | locus, alleles, enst | 77,267 transcripts | 226,125,530 | -- | Scores: GENCODE v9 / Ensembl 64 (GRCh37); ENST column added May 2021 (version undocumented) | GRCh37 native; GRCh38 via liftOver | [Ioannidis et al. 2016](https://doi.org/10.1016/j.ajhg.2016.08.016) | [Web](https://sites.google.com/site/revelgenomics/); [Zenodo](https://zenodo.org/records/7072866) |
@@ -24,6 +24,8 @@ This document describes each variant effect prediction score imported by `data_p
 | CADD v1.7 | locus, alleles | -- | -- | -- | Ensembl 110 / GENCODE 44 (VEP v110) | GRCh38 | [Kircher et al. 2014](https://doi.org/10.1038/ng.2892); [Schubach et al. 2024](https://doi.org/10.1093/nar/gkad989) | [Web](https://cadd.gs.washington.edu/); [GitHub](https://github.com/kircherlab/CADD-scripts) |
 | GPN-MSA | locus, alleles | -- | 8,804,242,314 | -- | Ensembl 109 / GENCODE 43 | GRCh38 | [Benegas et al. 2025](https://doi.org/10.1038/s41587-024-02511-w) | [GitHub](https://github.com/songlab-cal/gpn); [HuggingFace](https://huggingface.co/datasets/songlab/gpn-msa-hg38-scores) |
 | phyloP | locus | -- | 2,852,623,265 | -- | -- | GRCh38 | [Pollard et al. 2010](https://doi.org/10.1101/gr.097857.109); [Zoonomia Consortium 2020](https://doi.org/10.1038/s41586-020-2876-6); [Christmas et al. 2023](https://doi.org/10.1126/science.abn3943) | [PHAST](http://compgen.cshl.edu/phast/); [Cactus 241-way](https://hgdownload.cse.ucsc.edu/goldenPath/hg38/cactus241way/) |
+| EVE | uniprot_id, aa_pos, aa_ref, aa_alt | ~3,000 proteins | -- | -- | -- | GRCh38 (coordinates) | [Frazer et al. 2021](https://doi.org/10.1038/s41586-021-04043-8) | [Web](https://evemodel.org/); [GitHub](https://github.com/OATML-Markslab/EVE) |
+| dbNSFP4 (PrimateAI, M-CAP, MVP, gMVP) | locus, alleles, enst | -- | -- | -- | Ensembl (via dbNSFP 4.4a) | GRCh38 (via dbNSFP) | [Sundaram 2018](https://doi.org/10.1038/s41588-018-0167-z); [Jagadeesh 2016](https://doi.org/10.1038/ng.3703); [Qi 2021](https://doi.org/10.1093/nar/gkaa1113); [Li 2022](https://doi.org/10.1038/s41467-022-34025-5) | [dbNSFP](https://sites.google.com/site/jpaborern/dbnsfp) |
 
 ---
 
@@ -65,14 +67,15 @@ This document describes each variant effect prediction score imported by `data_p
 
 - **Function:** `validate_esm1b_uniprot_mapping()` in `genetics_gym/utils/validation.py`
 - **Method:** Groups mapped ESM1b HT by `uniprot_map_id`, aggregates `max(aa_pos)`, then looks up each entry in the 2021_04 sprot HT (keyed by `id`) to compare sequence lengths.
-- **Results (2021_04 sprot):**
-  - Total UniProt isoforms in sprot HT: 42,463
+- **Results (2021_04 sprot, after duplicate ID filtering):**
+  - Total isoforms in sprot HT: 42,351
   - ESM1b proteins (unique `uniprot_map_id`): 42,286
+  - Resolved bare → isoform ID: 10,614
   - Found in UniProt HT: 42,286 (100%)
   - Sequence length match: 42,286 (100%)
   - Sequence length mismatch: 0
   - Not found in UniProt HT: 0
-  - UniProt isoforms missing from ESM1b: 65 (0.15%) — includes single-isoform entries without isoform FASTA data (e.g. P0DOX2–P0DOX8 immunoglobulin light chains), multi-isoform proteins entirely absent (e.g. P49895 with 7 isoforms, Q16881 with 7 isoforms), and individual non-canonical isoforms (e.g. O00468-2, Q7RTX1-4)
+  - UniProt isoforms missing from ESM1b (anti-join): 65 (65/42,351 = 0.15%) — includes single-isoform entries without isoform FASTA data (e.g. P0DOX2–P0DOX8 immunoglobulin light chains), multi-isoform proteins entirely absent (e.g. P49895 with 7 isoforms, Q16881 with 7 isoforms), and individual non-canonical isoforms (e.g. O00468-2, Q7RTX1-4)
 
 #### Method
 
@@ -85,7 +88,7 @@ This document describes each variant effect prediction score imported by `data_p
 #### Import
 
 - **Score fields:** `MisFit_D`, `MisFit_S`
-- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_id]`
+- **Key:** `[uniprot_id, aa_pos, aa_ref, aa_alt]`
 - **Directionality:** Higher = more deleterious (both fields)
 - **Input format (V1.5):** Single tab-separated file `MisFit_V1.5_SNV.txt.gz` with genomic coordinates and all mapping embedded. Supersedes the old per-protein-file format.
 
@@ -96,7 +99,7 @@ This document describes each variant effect prediction score imported by `data_p
 
   Note: `Chrom` has no `chr` prefix (e.g. `"1"`, not `"chr1"`). All identifier mapping is embedded — no separate mapping file is needed.
 
-- **UniProt version:** V1.5 file embeds `UniprotID` directly. We resolve bare UniProt accessions to canonical isoform IDs (`uniprot_isoform`) via the UniProt **2021_04** release (Swiss-Prot + TrEMBL union), using `isoform_canonical` entries. All MisFit entries are canonical isoforms; the isoform ID is looked up from the canonical HT and falls back to the bare accession if not found. During import, each protein is annotated with a `uniprot_version` field indicating which UniProt release's canonical sequence length exactly matches `max(aa_pos)`: of 18,662 proteins, 18,575 match 2021_04, 61 match 2022_02, and 26 match neither (set to missing). The 87 that don't match 2021_04 all have `last_sequence_update_release` of 2022_01 or later.
+- **UniProt version:** V1.5 file embeds `UniprotID` directly. We resolve bare UniProt accessions to canonical isoform IDs (`uniprot_isoform`) via the UniProt **2022_02** release (Swiss-Prot + TrEMBL union), using `isoform_canonical` entries. All MisFit entries are canonical isoforms; the isoform ID is looked up from the canonical HT and falls back to the bare accession if not found. Version sweep across releases: 2021_02 (18,547 matched), 2021_03 (18,550), 2021_04 (18,575), 2022_01 (18,631), **2022_02 (18,636)**, 2025_10 (18,494 — worse due to continued sequence updates). 2022_02 is the best-matching release.
 - **Deduplication:** Multiple genomic variants can map to the same amino acid substitution (synonymous codon positions, splice region variants). Confirmed that all 6.4M duplicate (aa_pos, aa_ref, aa_alt, uniprot_id) tuples have identical MisFit_D and MisFit_S values. Deduplicated to protein-level key during import, reducing rows from 70,271,717 to 62,950,093.
 - **Ensembl version:** Ensembl 104 / GENCODE v38 (May 2021), on GRCh38. Confirmed by the repo's `variant/list/README.md` ("Ensembl 104 and Gencode v38 of assembly GRCh38"), `get_geneset.R` reading `ensembl_104_transcripts.txt`, and Ensembl REST API calls to `may2021.rest.ensembl.org`. The `TranscriptID` column in V1.5 provides the ENST directly. All rows are annotated with `ensembl_version = "104"`.
 - **ID mapping:** V1.5 embeds `UniprotID`, `TranscriptID`, `GeneID`, `Symbol`, and both `Ensembl_protein_position` and `Uniprot_position`. No separate mapping file or sequence alignment step required for import.
@@ -172,14 +175,44 @@ The `aa_ref` values at positions 2–78 match ENST00000637642's sequence exactly
 
 **Note:** A0AAA9Y3V5 (TrEMBL, 107 aa) now maps to ENST00000637303 in current UniProt, but it was not added until release 2024_03 and is irrelevant to the original MisFit scoring.
 
-For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neither UniProt 2021_04 nor 2022_02 sequence lengths), most or all are cases of this transcript–protein misassignment. The actual protein scored was a different (shorter) isoform than the one currently associated with the UniProt ID, and `max_aa_pos` reflects coverage of the *scored* protein minus terminal residues. GENCODE v38 validation shows 3 of the 26 match the v38 translation length, and the remaining 23 have `max_aa_pos` less than both UniProt and GENCODE v38 lengths.
+For the 26 proteins with `seq_len_match = False` (max_aa_pos not matching UniProt 2022_02 canonical sequence length), most or all are cases of this transcript–protein misassignment. The actual protein scored was a different (shorter) isoform than the one currently associated with the UniProt ID, and `max_aa_pos` reflects coverage of the *scored* protein minus terminal residues. GENCODE v38 validation shows 3 of the 26 match the v38 translation length, and the remaining 23 have `max_aa_pos` less than both UniProt and GENCODE v38 lengths. Of the 26, 1 (J3QSS5) has been deleted from UniProt ("Deleted from sequence source (ENSEMBL)" in 2023_01), and the rest are active with sequence length differences.
+
+#### Mapping
+
+- **Function:** `map_misfit` in `genetics_gym/utils/mapping.py`
+- **UniProt version:** 2022_02 (sprot + trembl union)
+- **Mapping strategy:** MisFit uses bare UniProt accessions. `map_misfit` calls `map_bare_uniprot` to resolve each accession to a canonical `uniprot_isoform` ID, then annotates each protein with a `seq_len_match` boolean comparing `max(aa_pos)` against the canonical sequence length.
+- **Added fields:** `uniprot_map_id`, `uniprot_isoform`, `seq_len_match`
+- **Sequence length matching:**
+  - Total proteins: 18,662
+  - Matched (`seq_len_match = True`): 18,636
+  - Mismatched (`seq_len_match = False`): 26
+  - Not found: 0
+
+#### Validation
+
+- **Function:** `validate_misfit_uniprot_mapping` in `genetics_gym/utils/validation.py`
+- **Results (UniProt 2022_02):**
+  - Total proteins: 18,662
+  - Resolved bare → isoform ID: 10,168
+  - Found in UniProt HT: 18,662 (100%)
+  - Sequence length match: 18,636 (99.9%)
+  - Sequence length mismatch: 26
+  - Not found: 0
+  - GENCODE v38 found (by enst): 18,662 (100%)
+  - GENCODE v38 length match: 18,553
+- **Reverse coverage (UniProt 2022_02 canonical):**
+  - Total canonical proteins: 204,858
+  - Present in MisFit: 18,662 (9.1%)
+  - Missing from MisFit: 186,339 (expected — MisFit scores only one protein per gene for ~18.7K genes)
+- **Mismatches:** The 26 sequence length mismatches are mostly transcript–protein misassignment cases (see above). 1 (J3QSS5) was deleted from UniProt in 2023_01. 3 match GENCODE v38 translation length (O14492, P10826, Q05C16). The remaining 22 have `max_aa_pos` differing from both UniProt and GENCODE v38 lengths. All 26 have `seq_len_match = False` in the mapped HT.
 
 ### RaSP
 
 #### Import
 
 - **Score field:** `rasp_score`
-- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_id]`
+- **Key:** `[uniprot_id, aa_pos, aa_ref, aa_alt]`
 - **Directionality:** Higher = more deleterious (positive ddG = destabilizing)
 - **Input format:** Hail Table with AlphaFold2 structure predictions
 
@@ -201,12 +234,41 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **Model:** Two-stage architecture: (1) A self-supervised 3D CNN encodes each residue's local atomic environment (voxelized sphere, 6 atom-type channels) into a 100-dimensional representation, trained to predict wild-type amino acid identity from 2,336 high-resolution crystal structures. (2) A supervised fully-connected neural network (3 layers: 128, 64, 16 nodes) takes the 3D CNN representation plus one-hot amino acid labels to predict ddG. ~480--1,036x faster than Rosetta cartesian_ddg.
 - **Coverage:** ~230 million unique variant predictions across 23,391 human protein structures (all possible single amino acid substitutions, 19 alternatives per position).
 
+#### Mapping
+
+- **Function:** `map_bare_uniprot` in `genetics_gym/utils/mapping.py`
+- **UniProt version:** 2021_02 (Swiss-Prot + TrEMBL union, filtered to AlphaFold DB v2 proteins)
+- **Mapping strategy:** RaSP uses bare UniProt accessions from the AlphaFold2 DB v2 human proteome. The UniProt union HT is filtered to proteins present in the AlphaFold DB v2 ID list (`all_af_v2_uniprot.txt`) before mapping. `map_bare_uniprot` then filters to canonical isoforms, keys by `uniprot_id`, and resolves each accession to a canonical `uniprot_isoform` ID (e.g. "Q99972" → "Q99972-1").
+- **Added fields:** `uniprot_map_id`, `uniprot_isoform`
+
+#### Validation
+
+- **Function:** `validate_rasp_uniprot_mapping` in `genetics_gym/utils/validation.py`
+- **Results:**
+  - Total proteins: 20,504
+  - Found in UniProt HT: 20,504 (100%)
+  - Sequence length match: 20,499 (99.98%)
+  - Sequence length mismatch: 5 (Q04741, Q8WXI7, Q8WYJ6, Q8WZ42, Q9Y2G2)
+  - Not found: 0
+- **Reverse coverage (AlphaFold DB v2 ∩ UniProt 2021_02 canonical):**
+  - Total canonical proteins: 20,504
+  - Present in RaSP: 20,504 (100%)
+  - Missing from RaSP: 0
+- **Coverage:**
+  - Total variants: 227,747,600
+  - Missing scores: 0
+  - Incomplete proteins: 0
+  - Score range: -3.9553 to 14.4043 (predicted ΔΔG in kcal/mol, not bounded to [0,1])
+- **Mismatches:** The 5 sequence length mismatches have two distinct causes:
+  - **Truncated AF v2 structures (2):** Q8WXI7 (14,507 aa, max_aa_pos=1,400) and Q8WZ42 (34,350 aa, max_aa_pos=1,400) — giant proteins where AF v2 only modeled the first 1,400 residues.
+  - **Sequence updated in later UniProt release (3):** Q04741, Q8WYJ6, and Q9Y2G2 — all had their canonical sequence updated in UniProt 2021_03, after the 2021_02 release used by AF v2/RaSP.
+
 ### ProteinMPNN
 
 #### Import
 
 - **Score field:** `proteinmpnn_llr`
-- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_id]`
+- **Key:** `[uniprot_id, aa_pos, aa_ref, aa_alt]`
 - **Directionality:** Higher = less deleterious
 - **Input format:** Hail Table
 
@@ -228,12 +290,42 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **Variant scoring approach:** ProteinMPNN was designed for protein design but is repurposed for variant effect prediction: for each position, the model computes conditional probabilities over all 20 amino acids given the AlphaFold2 backbone structure and wildtype sequence context. The LLR between mutant and wildtype probabilities measures structural compatibility of the substitution.
 - **Coverage:** All possible single amino acid substitutions across the AlphaFold2 DB v2 human proteome (~23,000 proteins).
 
+#### Mapping
+
+- **Function:** `map_proteinmpnn` in `genetics_gym/utils/mapping.py`
+- **UniProt version:** 2021_02 (sprot + trembl union), with 2021_03 fallback
+- **Mapping strategy:** ProteinMPNN uses bare UniProt accessions from AlphaFold2 DB v2. The UniProt HT is filtered to AlphaFold DB v2 proteins before mapping. `map_bare_uniprot` filters the UniProt HT to canonical isoforms, keys by `uniprot_id`, and resolves each accession to a canonical `uniprot_isoform` ID (e.g. "Q99972" → "Q99972-1"). After mapping, `_annotate_version_matched` groups by `uniprot_id`, computes the max amino acid position, and compares against sequence lengths from both 2021_02 and 2021_03 to determine which version matches.
+- **Added fields:** `uniprot_map_id`, `uniprot_isoform`, `uniprot_version_matched`
+- **Version matching results:**
+  - Total proteins: 20,296
+  - Matched 2021_02: 20,293
+  - Matched 2021_03: 3 (Q04741, Q8WYJ6, Q9Y2G2)
+  - Unmatched: 0
+
+#### Validation
+
+- **Function:** `validate_proteinmpnn_uniprot_mapping` in `genetics_gym/utils/validation.py`
+- **Results:**
+  - Total proteins: 20,296
+  - Found in UniProt HT: 20,296 (100%)
+  - Sequence length match: 20,293 (99.99%)
+  - Sequence length mismatch: 3 (Q04741, Q8WYJ6, Q9Y2G2)
+  - Not found: 0
+- **Reverse coverage (AlphaFold DB v2 ∩ UniProt 2021_02 canonical):**
+  - Total canonical proteins: 20,504
+  - Present in ProteinMPNN: 20,296 (98.99%)
+  - Missing from ProteinMPNN: 208
+    - seq_len > 1,400 aa: 208 (100%)
+    - seq_len <= 1,400 aa: 0
+- **208 missing AF v2 proteins:** All 208 missing proteins have UniProt sequences longer than 1,400 amino acids. AlphaFold DB v2 truncates predicted structures at ~1,400 residues for very large proteins, and ProteinMPNN requires structural input — so these proteins were excluded from scoring. None overlap with RaSP's missing set (RaSP covers all 20,504 AF v2 proteins, including the 2 giant proteins Q8WXI7/Q8WZ42 which RaSP scored with truncated structures at max_aa_pos=1,400).
+- **Mismatches:** The 3 mismatches (Q04741, Q8WYJ6, Q9Y2G2) are the same proteins that appear in RaSP's 5 mismatches — both use AF v2 / UniProt 2021_02. All three had their canonical sequences updated between UniProt 2021_02 and 2021_03, and AF v2 used the longer pre-update sequences. The `uniprot_version_matched` column records `"2021_03"` for these three proteins. The 2 RaSP-only mismatches (Q8WXI7=MUC16 14,507 aa, Q8WZ42=Titin 34,350 aa) are among the 208 missing from ProteinMPNN due to the >1,400 aa truncation.
+
 ### CPT
 
 #### Import
 
 - **Score field:** `cpt1_score`
-- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_entry]`
+- **Key:** `[uniprot_entry, aa_pos, aa_ref, aa_alt]`
 - **Directionality:** Higher = more deleterious
 - **Input format:** CSV, one file per UniProt entry name (e.g. `TYRO_HUMAN.csv.gz`)
 
@@ -242,7 +334,7 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
   M1A,0.266730204583536
   ```
 
-- **UniProt version:** Downloaded May 2022 (likely 2022_01, released Feb 23, 2022; possibly 2022_02, released May 25, 2022). The paper states: "computed ESM-1v scores for all proteins in the UniProt collection of canonical transcripts for the human proteome (downloaded May 2022)." Uses UniProt entry names (e.g. `TYRO_HUMAN`), not accession IDs.
+- **UniProt version:** The paper states "downloaded May 2022", but sequence length analysis shows the protein set best matches UniProt 2021_02 (only 3 mismatches vs 11 with 2022_02). This is likely because CPT uses ESM-1v features, which were trained on UniProt 2021_02. 74 entry names were added after 2021_02 and are resolved via 2022_02 fallback. Uses UniProt entry names (e.g. `TYRO_HUMAN`), not accession IDs.
 - **Genome build:** None (purely protein-level score, no genomic coordinates)
 - **Variant parsing:** `mutant` field format is e.g. `M1A`
 - **Position:** 1-based amino acid position
@@ -255,6 +347,37 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **Features (9 total):** EVE score, ESM-1v score, 100-vertebrate wildtype frequency (UCSC multiz), 100-vertebrate mutant frequency, vanilla ProteinMPNN score (on AlphaFold2 structures), structure-conditioned wildtype frequency, structure-conditioned mutant frequency, Cruciani amino acid property differences, VHSE amino acid scale differences.
 - **Training data:** Deep mutational scanning (DMS) data from 5 proteins measuring relative yeast fitness: CALM1, MTHFR, SUMO1, UBC9, TPK1 (all from the same research group). Evaluated on 24,155 ClinVar variants across 1,298 genes.
 - **Coverage:** 18,602 human proteins — 3,045 in the EVE set (full model with direct EVE features) and 15,557 in the no-EVE set (with imputed EVE features). All possible single amino acid substitutions per protein.
+
+#### Mapping
+
+- **Function:** `map_cpt` in `genetics_gym/utils/mapping.py`
+- **UniProt version:** 2021_02 (primary, sprot + trembl union), 2022_02 (fallback)
+- **Mapping strategy:** CPT files are named by UniProt entry name (e.g. `TYRO_HUMAN.csv.gz`). `map_cpt` resolves entry names to canonical isoforms, trying 2021_02 first and falling back to 2022_02 for entry names not found in the primary. After resolution, `_annotate_version_matched` compares each protein's max scored position against canonical sequence lengths from both releases.
+- **Added fields:** `uniprot_map_id`, `uniprot_id`, `uniprot_isoform`, `entry_name_source`, `uniprot_version_matched`
+- **Mapping results:**
+  - Total proteins: 18,602
+  - Entry name from 2021_02: 18,528
+  - Entry name from 2022_02: 74 (entry names added after 2021_02)
+  - Seq len matched 2021_02: 18,599
+  - Seq len matched 2022_02: 3 (Q04741, Q8WYJ6, Q9Y2G2)
+  - Seq len unmatched: 0
+- **UniProt version investigation:** CPT's paper states "downloaded May 2022", which falls between UniProt 2022_01 (Feb 2022) and 2022_02 (May 25, 2022). Testing revealed CPT's sequences best match 2021_02: only 3 mismatches (vs 11 with 2022_02 as primary). The 74 entry names not in 2021_02 were added progressively (6 in 2021_04, 35 in 2022_01, all 74 by 2022_02). CPT uses ESM-1v as one of its 9 features — ESM-1v was trained on UniProt 2021_02, which likely explains why CPT's protein set aligns with that release despite the later download date.
+
+#### Validation
+
+- **Function:** `validate_cpt_uniprot_mapping` in `genetics_gym/utils/validation.py`
+- **Results (against primary 2021_02):**
+  - Total proteins: 18,602
+  - Found in UniProt HT: 18,528 (99.6%)
+  - Sequence length match: 18,525
+  - Sequence length mismatch: 3 (Q04741/EMX1, Q8WYJ6/SEPT1, Q9Y2G2/CARD8 — same trio as RaSP/ProteinMPNN, sequences updated in 2021_03)
+  - Not found in UniProt HT: 74 (entry names resolved via 2022_02 fallback; accessions exist in 2021_02 under different entry names)
+- **Reverse coverage (UniProt 2021_02 canonical):**
+  - Total canonical proteins: 196,206
+  - Present in CPT: 18,528
+  - Missing from CPT: 177,678
+  - CPT covers ~90% of human genes as claimed in the paper. The denominator includes TrEMBL entries; against Swiss-Prot canonical alone (~20K proteins), 18,602 is close to 90%.
+- **Mismatches:** The 3 sequence length mismatches (Q04741, Q8WYJ6, Q9Y2G2) are the same proteins seen in RaSP and ProteinMPNN — all had their canonical sequences updated between UniProt 2021_02 and 2021_03. The `uniprot_version_matched` column records `"2022_02"` for these (2022_02 has the same updated sequences as 2021_03+).
 
 ### popEVE
 
@@ -291,6 +414,34 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **Coverage:** ~18,395 genes implied by the Bonferroni correction denominator in the paper. All 19 possible amino acid substitutions at each position per protein.
 - **Severity threshold:** -5.056 on the popEVE scale, where variants below this have "99.99% probability of being highly deleterious" (determined by a label-free two-component Gaussian mixture model).
 
+### EVE
+
+#### Import
+
+- **Score field:** `eve_score`
+- **Key:** `[uniprot_id, aa_pos, aa_ref, aa_alt]`
+- **Directionality:** Higher = more deleterious
+- **Input format:** Individual per-protein VCF files (~3k proteins), each containing codon-level alleles (trinucleotide ref/alt). Protein-level information is encoded in the VCF INFO fields:
+
+  ```
+  INFO/EVE: EVE score (float)
+  INFO/ProtMut: {UniProtAccession}_{aa_ref}{aa_pos}{aa_alt} (e.g. Q6TDP4_A68K)
+  INFO/EnsTranscript: Ensembl transcript ID(s), pipe-delimited
+  ```
+
+- **VCF contig format:** Contig names use GRCh37-style format (e.g. `1` instead of `chr1`) but coordinates are GRCh38. Contig recoding is applied during import.
+- **Deduplication:** Multiple codon changes can encode the same amino acid substitution. These are deduplicated with `distinct()` on the protein-level key.
+- **Genome build:** GRCh38 (coordinates in VCFs; protein-level key used for output)
+- **Position:** 1-based amino acid position (extracted from `ProtMut`)
+- **Source:** `gs://gnomad-julia/genetics_gym/resources/raw_vsm/eve_3k_vcfs/*.vcf`
+- **Original download:** Bulk download from [evemodel.org](https://evemodel.org/download/bulk)
+
+#### Method
+
+- **Score type:** Evolutionary index (log-likelihood ratio) from a Bayesian Variational Autoencoder (VAE) trained on a multiple sequence alignment per protein family. Higher scores indicate more pathogenic variants. Uses the same EVE model as in popEVE but applied to ~3k proteins.
+- **Model:** Bayesian VAE trained per protein family on deep multiple sequence alignments. The latent space captures evolutionary constraints on amino acid variation.
+- **Coverage:** ~3,000 human proteins with available multiple sequence alignments.
+
 ---
 
 ## Scores Keyed by Genomic Coordinates + Transcript
@@ -301,7 +452,7 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 
 - **Score field:** `AM_score`
 - **Additional fields:** `consequence`
-- **Key:** `[aa_pos, aa_ref, aa_alt, uniprot_id]`
+- **Key:** `[uniprot_id, aa_pos, aa_ref, aa_alt]`
 - **Directionality:** Higher = more deleterious
 - **Input format:** Tab-separated, with header, `#` comment lines (bgzip-compressed)
 
@@ -329,13 +480,30 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **MSA source:** Jackhmmer searches against UniRef90, MGnify (mgy_clusters_2022_05), and Small BFD (same as AlphaFold2 "reduced_dbs" preset).
 - **Coverage:** All 216 million possible single amino acid substitutions across ~20,000 UniProt canonical isoforms (superset of the 71 million SNV-reachable variants in the genomic file). Classification breakdown: ~57% likely_benign, ~32% likely_pathogenic, ~11% ambiguous.
 
+#### Mapping
+
+Uses `map_bare_uniprot` with UniProt 2021_02 (Swiss-Prot + TrEMBL union). Resolves bare `uniprot_id` accessions to canonical isoform IDs (`uniprot_isoform`) and adds `uniprot_map_id` for downstream linker joins.
+
+#### Validation
+
+- **Function:** `validate_am_canonical_uniprot_mapping()` in `genetics_gym/utils/validation.py`
+- **Method:** Groups mapped HT by `uniprot_id`, aggregates `max(aa_pos)`, then compares against UniProt 2021_02 canonical sequence lengths. Also performs anti-join to check reverse coverage.
+- **Results (2021_02 canonical):**
+  - Total proteins in AM canonical: 20,516
+  - Found in UniProt HT: 20,516 (100%)
+  - Sequence length match: 20,515 (99.995%)
+  - Sequence length mismatch: 1 (`D6REC4` — max_aa_pos=292 vs uniprot_seq_len=459). This is not a mapping error: D6REC4 is a TrEMBL entry (no isoform annotation) and AlphaMissense only scored a single variant for this protein (M292V). The `max_aa_pos` reflects incomplete scoring coverage, not a wrong sequence version. The UniProt 2021_02 sequence length (459) is correct; the protein was later extended to 714 aa in 2022_01.
+  - Not found in UniProt HT: 0
+  - Total canonical proteins in UniProt: 196,206
+  - Missing from AM canonical (anti-join): 175,690
+
 ### AlphaMissense (isoforms)
 
 #### Import
 
 - **Score field:** `AM_score`
 - **Additional fields:** `enst_orig` (versioned transcript ID), `am_class`
-- **Key:** `[aa_pos, aa_ref, aa_alt, enst]`
+- **Key:** `[enst, aa_pos, aa_ref, aa_alt]`
 - **Directionality:** Higher = more deleterious
 - **Input format:** Tab-separated with `#` comment header (bgzip-compressed, tabix-compatible)
 
@@ -356,12 +524,40 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **Score type:** Same calibrated pathogenicity probability as AlphaMissense (canonical); see that section for model, training, and classification details.
 - **Coverage:** ~60,000 non-canonical transcript isoforms, ~421 million amino acid substitutions. Note: isoform predictions are described as "NOT thoroughly evaluated" in the Zenodo release and should be used with caution.
 
+#### Mapping
+
+No mapping step — AM isoforms is keyed by Ensembl transcript ID (`enst`), not UniProt accession.
+
+#### Validation
+
+**Coverage validation:**
+
+| Metric | Value |
+|--------|-------|
+| Total transcripts (ENST) | 63,035 |
+| Total variants | 421,312,320 |
+| With missing score | 0 |
+| Incomplete | 0 |
+| Score out of range [0, 1] | 0 |
+| Global score range | 0.0006–1.0000 |
+| Global max aa_pos | 35,991 |
+
+**Sequence validation (UniProt 2021_02, all isoforms):**
+
+| Metric | Value |
+|--------|-------|
+| Total transcripts (ENST) | 63,035 |
+| Matched in UniProt | 61,984 (98.3%) |
+| — of which canonical | 47,444 |
+| — of which non-canonical | 14,540 |
+| Not matched | 1,051 |
+
 ### PrimateAI-3D
 
 #### Import
 
 - **Score fields:** `score_PAI3D`, `percentile_PAI3D`
-- **Key:** `[aa_pos, aa_ref, aa_alt, enst]`
+- **Key:** `[enst, aa_pos, aa_ref, aa_alt]`
 - **Directionality:** Higher = more deleterious
 - **Input format:** Tab-separated .txt.gz, 12 columns:
 
@@ -373,7 +569,7 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 
   Fields used: `gene_name` (versioned ENST) → `enst` (version stripped); `change_position_1based` → `aa_pos`; `ref_aa` → `aa_ref`; `alt_aa` → `aa_alt`; `score_PAI3D` and `percentile_PAI3D` kept as-is. Genomic fields (`chr`, `pos`, `non_flipped_ref`, `non_flipped_alt`), `refseq`, and `prediction` are dropped.
 
-- **Deduplication:** Multiple genomic SNVs can encode the same amino acid change (e.g. two different single-nucleotide changes in the same codon). After keying at the AA level, these are deduplicated by averaging `score_PAI3D` and `percentile_PAI3D` across genomic duplicates. In practice, scores are identical across duplicates since PAI3D models protein-level effects.
+- **Deduplication:** Multiple genomic SNVs can encode the same amino acid change (e.g. two different single-nucleotide changes in the same codon). Scores are identical across genomic duplicates (PAI3D models protein-level effects), so these are deduplicated with `distinct()` after keying at the AA level (70,667,466 raw rows → 63,302,208 after dedup).
 - **Ensembl version:** Versioned ENST IDs are present in the source (e.g. `ENST00000335137.4`), but the specific Ensembl/GENCODE version is not stated in the paper, GitHub, or Illumina documentation. The Illumina Connected Annotations docs note that "some transcript IDs defined in the data file are obsolete, retired, or updated." The version could potentially be determined by cross-referencing versioned ENST IDs against GENCODE releases.
 - **Transcript IDs:** `gene_name` column contains versioned ENST IDs; the version suffix is stripped for the `enst` key field.
 - **Genome build:** GRCh38 (hg38) in the source file; not retained in the imported HT (keyed at the amino-acid level only).
@@ -389,6 +585,36 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **Protein structures:** AlphaFold DB (June 2021, corresponding to AlphaFold DB v1, UniProt 2021_02) for 19,000+ human proteins. For ~341 proteins lacking AlphaFold coverage, structures were generated via homology modeling using HHpred and Modeller (~13.5% of total). PDB structures are not used directly.
 - **MSA source:** Merged from three sources: UCSC Multiz100 (341 vertebrate species), Zoonomia project (mammalian), and UniProt databases (251 additional species with >=75% coverage of human proteins). Total: 592 species in the combined MSA used as voxel features.
 - **Coverage:** All possible missense substitutions across 19,000+ genes with available protein structures. ClinVar benchmark: mean AUC = 0.940.
+
+#### Mapping
+
+No mapping step — PAI3D is keyed by Ensembl transcript ID (`enst`), not UniProt accession.
+
+#### Validation
+
+**Coverage validation:**
+
+| Metric | Value |
+|--------|-------|
+| Total transcripts (ENST) | 19,068 |
+| Total variants | 63,302,208 |
+| With missing score | 0 |
+| Incomplete | 19,068 (PAI3D does not cover all 19 substitutions per position) |
+| Score out of range [0, 1] | 0 |
+| Global score range | 0.0534–0.9988 |
+| Global max aa_pos | 8,525 |
+
+**Sequence validation (UniProt 2021_02, all isoforms):**
+
+| Metric | Value |
+|--------|-------|
+| Total transcripts (ENST) | 19,068 |
+| Matched in UniProt | 36 (0.19%) |
+| — of which canonical | 35 |
+| — of which non-canonical | 1 |
+| Not matched | 19,032 |
+
+The very low sequence match rate is expected: PAI3D uses Ensembl 101 / GENCODE v35 transcript IDs, while sequence validation reconstructs protein sequences from score positions and compares against UniProt 2021_02. The transcript→protein alignment differs across GENCODE versions, so most reconstructed sequences don't match any UniProt entry.
 
 ### REVEL
 
@@ -560,6 +786,31 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 - **Coverage:** Pre-scored for all ~8.6–9 billion possible SNVs across the human reference genome (3 alt alleles × ~3 billion positions). Indels up to 50 bp supported but not exhaustively pre-scored (gnomAD v4.0 indels available as pre-scored sets). Whole-genome SNV file: ~81 GB (GRCh38 v1.7).
 - **Missing value handling:** Missing annotations imputed to genome-wide averages or zero; Boolean "undefined" indicator variables signal when values are absent (e.g., SIFT/PolyPhen only defined for coding variants).
 
+### dbNSFP4 (PrimateAI, M-CAP, MVP, gMVP)
+
+#### Import
+
+- **Score fields:** `primateai_score`, `mcap_score`, `mvp_score`, `gmvp_score`
+- **Additional fields:** `PrimateAI_pred` (`D`/`T`), `mcap_pred` (`D`/`T`)
+- **Key:** `[locus, alleles, enst]`
+- **Directionality:** Higher = more deleterious (all four scores)
+- **Input format:** dbNSFP 4.4a combined Hail Table. PrimateAI and M-CAP are variant-level (single float per variant). MVP and gMVP are transcript-level (semicolon-delimited, one value per `Ensembl_transcriptid` entry). During import, the transcript-level scores are split and exploded to one row per transcript; variant-level scores are carried along.
+
+  ```
+  #chr  pos(1-based)  ref  alt  ...  PrimateAI_score  M-CAP_score  MVP_score      gMVP_score     Ensembl_transcriptid
+  1     65565         A    C    ...  0.842            0.034        0.123;0.456    0.789;0.321    ENST00000641515;ENST00000123456
+  ```
+
+- **Genome build:** GRCh38 (native coordinates in dbNSFP `#chr` / `pos(1-based)` columns)
+- **Source:** `gs://gnomad-julia/genetics_gym/resources/raw_vsm/dbNSFP4/dbNSFP_combined.ht`
+
+#### Method
+
+- **PrimateAI** ([Sundaram et al. 2018](https://doi.org/10.1038/s41588-018-0167-z)): Deep residual neural network trained on common variants in non-human primate species. Variants common in primates are presumed benign. This is the original PrimateAI, distinct from PrimateAI-3D (Gao et al. 2023) which is imported separately as `pai3d`.
+- **M-CAP** ([Jagadeesh et al. 2016](https://doi.org/10.1038/ng.3703)): Mendelian Clinically Applicable Pathogenicity score. Gradient boosting tree ensemble combining 9 existing pathogenicity scores (SIFT, PolyPhen-2, CADD, etc.) with conservation and allele frequency features. Recommended threshold: 0.025 (controls FPR at ≤5%).
+- **MVP** ([Qi et al. 2021](https://doi.org/10.1093/nar/gkaa1113)): Missense Variant Pathogenicity prediction. Deep residual network combining evolutionary conservation, protein context, and gene constraint features. Transcript-level predictions.
+- **gMVP** ([Li et al. 2022](https://doi.org/10.1038/s41467-022-34025-5)): Graph-based extension of MVP incorporating 3D protein structure via graph neural networks over AlphaFold2-predicted structures. Transcript-level predictions.
+
 ### GPN-MSA
 
 #### Import
@@ -643,15 +894,35 @@ For the 26 proteins with `uniprot_version = missing` (max_aa_pos matching neithe
 
 ## UniProt Isoform Mapping Tables
 
-Built by `data_preprocessing/create_linkers.py --build-uniprot-map`. Each release produces a sprot HT and a trembl HT. All are written to `gs://gnomad-julia/genetics_gym/resources/uniprot/`. Rows without a sequence (e.g. single-isoform entries missing isoform FASTA data) are filtered out at the end of `make_uniprot_isoform_mapping`.
+Built by `data_preprocessing/create_linkers.py --build-uniprot-map`. Each release produces a sprot HT and a trembl HT. All are written to `gs://gnomad-julia/genetics_gym/resources/uniprot/`. Rows without a sequence (e.g. single-isoform entries missing isoform FASTA data) are filtered out, and cross-reference duplicate rows (where `id.split("-")[0] != uniprot_id`) are removed.
 
-| Release | sprot | trembl | union |
-|---------|-------|--------|-------|
-| 2021_02 | 42,492 | 175,811 | 218,303 |
-| 2021_03 | 42,478 | 181,869 | 224,347 |
-| 2021_04 | 42,463 | 183,431 | 225,894 |
-| 2022_02 | 42,499 | 184,615 | 227,114 |
-| 2025_10 | 42,652 | 184,808 | 227,460 |
+| Release | sprot | trembl | union | sprot canonical | sprot non-canonical | trembl canonical | union canonical | in AF v2 | in AF v4 |
+|---------|-------|--------|-------|-----------------|---------------------|------------------|-----------------|----------|----------|
+| 2021_02 | 42,380 | 175,811 | 218,191 | 20,395 | 21,985 | 175,811 | 196,206 | 20,504 | 20,504 |
+| 2021_03 | 42,366 | 181,869 | 224,235 | 20,386 | 21,980 | 181,869 | 202,255 | 20,491 | 20,491 |
+| 2021_04 | 42,351 | 183,431 | 225,782 | 20,375 | 21,976 | 183,431 | 203,806 | 20,469 | 20,469 |
+| 2022_01 | 42,362 | 183,904 | 226,266 | 20,376 | 21,986 | 183,904 | 204,280 | 20,454 | 20,454 |
+| 2022_02 | 42,378 | 184,615 | 226,993 | 20,386 | 21,992 | 184,615 | 205,001 | 20,450 | 20,450 |
+| 2025_10 | 42,532 | 184,808 | 227,340 | 20,420 | 22,112 | 184,808 | 205,228 | 20,385 | 20,385 |
+
+Notes:
+- TrEMBL rows are all canonical (one entry per protein, no isoform annotations).
+- "in AF v2" / "in AF v4" = union canonical proteins also present in the AlphaFold DB v2/v4 human proteome ID lists. The AF v2 and v4 counts are identical, suggesting the same human proteome ID set.
+- Swiss-Prot has ~20,400 canonical + ~22,000 non-canonical isoforms across releases.
+
+#### Duplicate ID filtering
+
+Cross-reference duplicate rows occur when the same isoform sequence is shared across multiple `uniprot_id` accessions (merged/demerged entries, readthrough proteins, gene fusions). These are filtered by `ht.id.split("-")[0] == ht.uniprot_id`, which keeps exactly one row per isoform ID. Examples of duplicates (from 2021_04 sprot, pre-filter):
+
+| Isoform ID | Copies | UniProt accessions | Entry names |
+|------------|--------|--------------------|-------------|
+| `P0CAP1-11` | 3 | Q6EEV4, P0CAP2, P0CAP1 | GL1AD_HUMAN, GRL1A_HUMAN, MYZAP_HUMAN |
+| `P63092-2` | 3 | P63092, O95467, Q5JWF2 | GNAS2_HUMAN, GNAS3_HUMAN, GNAS1_HUMAN |
+| `G9CGD6-2` | 3 | G9CGD6, Q6P9H4, Q8WWN9 | CNIPF_HUMAN, CNKR3_HUMAN, ICEF1_HUMAN |
+| `Q5R372-2` through `-9` | 2 each | Q5R372 + O95278 | SH3R2_HUMAN + SH3R1_HUMAN |
+| `P39880-2` through `-6`, `-9` | 2 each | P39880 + P42167 | CUX1_HUMAN + CUX2_HUMAN |
+
+In 2021_04 sprot: 102 IDs appeared in multiple rows (10 with 3 copies, 92 with 2 copies = 112 extra rows). After filtering: 42,463 → 42,351 rows.
 
 ---
 

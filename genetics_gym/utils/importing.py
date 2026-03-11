@@ -14,20 +14,27 @@ from genetics_gym.resources.constants import (
     ENSEMBL_TRANSCRIPT_ID_FIELD,
     ESM1B_SCORE_FIELD,
     ESM_1V_SCORE_FIELD,
+    EVE_STANDALONE_SCORE_FIELD,
     GENE_SYMBOL_FIELD,
+    GMVP_SCORE_FIELD,
     LINKER_VEP_VERSION,
+    MCAP_SCORE_FIELD,
+    MVP_SCORE_FIELD,
     POLYPHEN_SCORE_FIELD,
+    PRIMATEAI_SCORE_FIELD,
     SCORE_FIELDS,
     SIFT_SCORE_FIELD,
     UNIPROT_ID_FIELD,
-    UNIPROT_ISOFORM_FIELD,
 )
 from genetics_gym.resources.paths import (
+    AF_DB_V2_UNIPROT_IDS_PATH,
     AM_AA_SUBSTITUTIONS_PATH,
     AM_ISOFORMS_PATH,
     CADD_PATH,
     CPT_PATH,
+    DBNSFP_HT_PATH,
     ESM1B_PATH,
+    EVE_VCF_PATH,
     GPN_MSA_PATH,
     MISFIT_PATH,
     POPEVE_PATH,
@@ -40,7 +47,6 @@ from genetics_gym.resources.resources import (
     PROTEINMPNN,
     RASP,
     get_gencode_resource,
-    get_uniprot_mapping,
 )
 
 logging.basicConfig(
@@ -49,6 +55,29 @@ logging.basicConfig(
 )
 logger = logging.getLogger("genetics_gym_import")
 logger.setLevel(logging.INFO)
+
+
+def _import_eve_vcfs(path: str, **kwargs) -> hl.Table:
+    """Import EVE per-protein VCFs and return a rows table.
+
+    Wrapper around ``hl.import_vcf`` that converts the MatrixTable to a rows
+    Table, since ``import_score`` expects a Table.
+
+    :param path: Glob path to EVE VCF files.
+    :param kwargs: Additional keyword arguments passed to ``hl.import_vcf``.
+    :return: Rows Table from the imported VCFs.
+    """
+    return hl.import_vcf(path, **kwargs).rows()
+
+
+def get_af_db_v2_uniprot_ids() -> hl.Table:
+    """Load AlphaFold DB v2 UniProt accessions as a keyed Hail Table.
+
+    :return: A Hail Table keyed by ``uniprot_id`` containing the UniProt
+        accessions from the AlphaFold DB v2 human proteome.
+    """
+    ht = hl.import_table(AF_DB_V2_UNIPROT_IDS_PATH, no_header=True)
+    return ht.key_by(uniprot_id=ht.f0).select()
 
 
 def get_scores_config() -> Dict[str, Dict[str, Any]]:
@@ -85,6 +114,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
         "proteinmpnn": {
             "path": PROTEINMPNN.path,
             "import_func": hl.read_table,
+            "parse_func": parse_proteinmpnn,
             "rename_fields": {"uniprot": UNIPROT_ID_FIELD},
             "repartition_partitions": 1000,
         },
@@ -112,8 +142,6 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             },
             "select_fields": [
                 ENSEMBL_TRANSCRIPT_ID_FIELD,
-                UNIPROT_ISOFORM_FIELD,
-                "uniprot_version",
                 "ensembl_version",
                 *SCORE_FIELDS["misfit"],
             ],
@@ -150,9 +178,9 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
                 "popped ESM-1v": "popped_ESM_1v",
                 "ESM-1v": ESM_1V_SCORE_FIELD,
             },
+            "key_by_fields": ["NP", AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD],
             "select_fields": [
                 *SCORE_FIELDS["popeve"],
-                "NP",
                 "popped_EVE",
                 "popped_ESM_1v",
             ],
@@ -165,9 +193,14 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
                 "source_file_field": "filename",
             },
             "parse_func": parse_cpt,
+            "key_by_fields": [
+                "uniprot_entry",
+                AA_POS_FIELD,
+                AA_REF_FIELD,
+                AA_ALT_FIELD,
+            ],
             "select_fields": [
                 *SCORE_FIELDS["cpt"],
-                "uniprot_entry",
             ],
             "repartition_partitions": 1000,
         },
@@ -234,9 +267,8 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
         "mpc": {
             "path": MPC.path,
             "import_func": hl.read_table,
-            # v4.1.1 HT is keyed by (locus, alleles, transcript); parse_mpc
-            # renames 'transcript' -> 'enst' for consistency.
             "parse_func": parse_mpc,
+            "rename_fields": {"transcript": ENSEMBL_TRANSCRIPT_ID_FIELD},
         },
         "sift": {
             "path": vep_context.versions[LINKER_VEP_VERSION].path,
@@ -251,6 +283,32 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
         "phylop": {
             "path": PHYLOP.path,
             "import_func": hl.read_table,
+        },
+        "eve": {
+            "path": EVE_VCF_PATH,
+            "import_func": _import_eve_vcfs,
+            "import_args": {
+                "reference_genome": "GRCh38",
+                "contig_recoding": {
+                    str(i): f"chr{i}" for i in list(range(1, 23)) + ["X", "Y"]
+                },
+            },
+            "parse_func": parse_eve,
+            "select_fields": [
+                *SCORE_FIELDS["eve"],
+                ENSEMBL_TRANSCRIPT_ID_FIELD,
+            ],
+            "repartition_partitions": 1000,
+        },
+        "dbnsfp4": {
+            "path": DBNSFP_HT_PATH,
+            "import_func": hl.read_table,
+            "parse_func": parse_dbnsfp4,
+            "select_fields": [
+                *SCORE_FIELDS["dbnsfp4"],
+                "PrimateAI_pred",
+                "mcap_pred",
+            ],
         },
     }
 
@@ -372,6 +430,10 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     format, all mapping information (UniprotID, TranscriptID, GeneID, Symbol) is
     embedded in the SNV file — no separate mapping file is needed.
 
+    Performs field renaming, deduplication, and Ensembl version annotation.
+    UniProt isoform resolution and version matching are handled separately by
+    ``map_misfit`` in ``utils/mapping.py``.
+
     Input file format::
 
         Chrom    Pos          Ref    Alt    UniprotID    Symbol    GeneID             TranscriptID       Ensembl_protein_position    Uniprot_position    AA_ref    AA_alt    MisFit_D    MisFit_S
@@ -385,8 +447,6 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
             'aa_alt': str
             'uniprot_id': str
             'enst': str
-            'uniprot_isoform': str
-            'uniprot_version': str (nullable)
             'ensembl_version': str
             'MisFit_D': float64
             'MisFit_S': float64
@@ -414,28 +474,7 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
             ENSEMBL_GENE_ID_FIELD: ht.GeneID,
             GENE_SYMBOL_FIELD: ht.Symbol,
         },
-    )
-
-    # MisFit was scored using UniProt 2021_04 (both Swiss-Prot and TrEMBL).
-    # All MisFit entries are canonical isoforms. Map bare uniprot_id to its
-    # canonical isoform_id; fall back to bare accession if not found in HT.
-    # Select only needed fields before union — sprot and trembl have schema
-    # differences in protein_existence (int32 vs str) and features.start/end.
-    _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical"]
-    uniprot_ht = (
-        get_uniprot_mapping("2021_04", "sprot")
-        .ht()
-        .select(*_select)
-        .union(get_uniprot_mapping("2021_04", "trembl").ht().select(*_select))
-    )
-    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
-    ht = ht.annotate(
-        **{
-            UNIPROT_ISOFORM_FIELD: hl.coalesce(
-                canonical_ht[ht[UNIPROT_ID_FIELD]].uniprot_isoform_id,
-                ht[UNIPROT_ID_FIELD],
-            )
-        }
+        ensembl_version=hl.literal("104"),
     )
 
     # Multiple genomic variants can map to the same amino acid substitution.
@@ -443,47 +482,8 @@ def parse_misfit(ht: hl.Table) -> hl.Table:
     # always have identical MisFit_D and MisFit_S values (6.4M dups, 0 differ).
     # Deduplicate on protein-level fields. Field names are pre-rename here;
     # import_score renames Uniprot_position/AA_ref/AA_alt afterward.
-    ht = ht.key_by("Uniprot_position", "AA_ref", "AA_alt", UNIPROT_ID_FIELD)
+    ht = ht.key_by(UNIPROT_ID_FIELD, "Uniprot_position", "AA_ref", "AA_alt")
     ht = ht.distinct()
-
-    # Determine which UniProt release matches each protein's sequence length.
-    # MisFit used Ensembl v104 protein sequences, selected in priority order:
-    # (1) UniProt canonical isoform, (2) MANE Select, (3) Ensembl canonical.
-    # Most match UniProt 2021_04; 61 match 2022_02; 26 match neither (partial
-    # structural coverage — max_aa_pos < seq_len in both releases).
-    _uni_select = ["uniprot_id", "isoform_canonical", "sequence"]
-    seq_len_tables = {}
-    for release in ["2021_04", "2022_02"]:
-        sprot = get_uniprot_mapping(release, "sprot").ht().select(*_uni_select)
-        trembl = get_uniprot_mapping(release, "trembl").ht().select(*_uni_select)
-        uni = sprot.union(trembl)
-        uni = uni.filter(uni.isoform_canonical)
-        seq_len_tables[release] = uni.group_by("uniprot_id").aggregate(
-            seq_len=hl.agg.max(hl.len(uni.sequence))
-        )
-
-    # Per-protein max aa_pos (field is still "Uniprot_position" pre-rename).
-    protein_max = ht.group_by(UNIPROT_ID_FIELD).aggregate(
-        max_aa_pos=hl.agg.max(ht["Uniprot_position"])
-    )
-    protein_max = protein_max.annotate(
-        len_2021_04=seq_len_tables["2021_04"][protein_max[UNIPROT_ID_FIELD]].seq_len,
-        len_2022_02=seq_len_tables["2022_02"][protein_max[UNIPROT_ID_FIELD]].seq_len,
-    )
-    protein_max = protein_max.annotate(
-        uniprot_version=(
-            hl.case()
-            .when(protein_max.max_aa_pos == protein_max.len_2021_04, "2021_04")
-            .when(protein_max.max_aa_pos == protein_max.len_2022_02, "2022_02")
-            .or_missing()
-        )
-    )
-    version_map = protein_max.key_by(UNIPROT_ID_FIELD).select("uniprot_version")
-
-    ht = ht.annotate(
-        uniprot_version=version_map[ht[UNIPROT_ID_FIELD]].uniprot_version,
-        ensembl_version=hl.literal("104"),
-    )
 
     return ht
 
@@ -509,17 +509,17 @@ def parse_popeve(ht: hl.Table) -> hl.Table:
     Output schema when run through `import_score` with `get_scores_config()["popeve"]`::
 
         Row fields:
+            'NP': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
             'popEVE': float64
             'EVE': float64
             'ESM_1v': float64
-            'NP': str
             'popped_EVE': float64
             'popped_ESM_1v': float64
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt']
+        Key: ['NP', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
@@ -563,13 +563,13 @@ def parse_rasp(ht: hl.Table) -> hl.Table:
     Output schema when run through `import_score` with `get_scores_config()["rasp"]`::
 
         Row fields:
+            'uniprot_id': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
-            'uniprot_id': str
             'rasp_score': float64
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
+        Key: ['uniprot_id', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
@@ -609,17 +609,19 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
         M1R       0.2823860405594356    gs://missense-scoring/cpt_all/TYRO_HUMAN.csv.gz
         M1N       0.4940127001804201    gs://missense-scoring/cpt_all/TYRO_HUMAN.csv.gz
 
+    Performs field extraction and type casting only. UniProt entry name
+    resolution is handled separately by ``map_cpt`` in ``utils/mapping.py``.
+
     Output schema when run through `import_score` with `get_scores_config()["cpt"]`::
 
         Row fields:
-            'uniprot_id': str
+            'uniprot_entry': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
-            'uniprot_entry': str
             'cpt1_score': float64
 
-        Key: ['uniprot_id', 'aa_pos', 'aa_ref', 'aa_alt']
+        Key: ['uniprot_entry', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
@@ -627,9 +629,6 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
         - ``uniprot_entry`` is a UniProt **entry name** (e.g. ``TYRO_HUMAN``),
           not an accession ID (e.g. ``P07949``). It is extracted from the source
           filename.
-        - ``uniprot_id`` is resolved from the canonical isoform in the 2022_02
-          sprot + trembl release (closest available to CPT's May 2022 download).
-          Null if the entry name is not found.
         - The ``mutant`` column encodes a single amino acid substitution as
           ``<ref><pos><alt>`` (e.g. ``M1A`` = Met to Ala at position 1).
 
@@ -646,25 +645,16 @@ def parse_cpt(ht: hl.Table) -> hl.Table:
         uniprot_entry=ht.filename.split("/")[-1].split("\.")[0],
     )
 
-    # CPT was downloaded May 2022 — use 2022_02 as the closest available release.
-    # Select only needed fields before union to avoid schema differences
-    # (protein_existence int32 vs str, features.start/end int32 vs str).
-    _select = ["entry_name", "uniprot_id", "isoform_canonical"]
-    uniprot_ht = (
-        get_uniprot_mapping("2022_02", "sprot")
-        .ht()
-        .select(*_select)
-        .union(get_uniprot_mapping("2022_02", "trembl").ht().select(*_select))
-    )
-    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("entry_name")
-    ht = ht.annotate(**{UNIPROT_ID_FIELD: canonical_ht[ht.uniprot_entry].uniprot_id})
-
     return ht
 
 
-def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
+def parse_proteinmpnn(ht: hl.Table) -> hl.Table:
     """
     Parse the ProteinMPNN score.
+
+    Performs no transformations — the input HT already has the correct field
+    names and types. UniProt isoform resolution is handled separately by
+    ``map_bare_uniprot`` in ``utils/mapping.py``.
 
     `ht` input schema::
 
@@ -680,44 +670,27 @@ def parse_proteinmpnn(ht: hl.Table, af2_path: str) -> hl.Table:
 
         Key: ['uniprot', 'aa_pos', 'aa_ref', 'aa_alt']
 
-    `af2_path` input schema::
-
-        Row fields:
-            'uniprot_isoform': str
-            'uniprot_id': str
-
-        Key: ['uniprot_id']
-
     Output schema when run through `import_score` with `get_scores_config()["proteinmpnn"]`::
 
         Row fields:
+            'uniprot_id': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
-            'uniprot_id': str
             'proteinmpnn_llr': float64
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
+        Key: ['uniprot_id', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
         - The amino acid position is 1-based.
-
-    .. note:: genetics-gym-final difference
-
-        The genetics-gym-final version (import_proteinmpnn.py) uses a join() with
-        the af2 table (keyed by 'uniprot'), then re-keys by ('uniprot_isoform',
-        'aa_pos', 'aa_ref', 'aa_alt') and selects nothing (keeping only keys).
-        This version uses annotate() with an index lookup to add the
-        uniprot_isoform field, then renames 'uniprot' to 'uniprot_id'.
+        - ``uniprot`` is renamed to ``uniprot_id`` by ``rename_fields`` in the
+          score config.
+        - ProteinMPNN uses AlphaFold2 DB v2 structures (UniProt 2021_02).
 
     :param ht: The Hail Table to parse.
-    :param af2_path: The path to the AlphaFold2 mapping of Uniprot IDs to isoforms.
-    :return: A Hail Table with the ProteinMPNN score.
+    :return: The Hail Table unchanged.
     """
-    af2_ht = hl.read_table(af2_path)
-    ht = ht.annotate(**{UNIPROT_ISOFORM_FIELD: af2_ht[ht.uniprot].uniprot_isoform})
-
     return ht
 
 
@@ -784,32 +757,24 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
     Output schema when run through `import_score` with `get_scores_config()["pai3d"]`::
 
         Row fields:
+            'enst': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
-            'enst': str
             'score_PAI3D': float64
             'percentile_PAI3D': float64
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
+        Key: ['enst', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
         Multiple genomic SNVs can encode the same amino acid change (e.g., two
-        different single-nucleotide changes in the same codon). These are
-        deduplicated by grouping on the AA-level key and averaging
-        ``score_PAI3D`` and ``percentile_PAI3D`` across genomic duplicates.
-
-    .. note:: genetics-gym-final difference
-
-        The genetics-gym-final version (import_pai3d.py) keyed by
-        ``[locus, alleles, enst]`` (genomic level) from a pre-processed
-        8-column file. This version keys at the amino-acid substitution level
-        using the full 12-column raw file and deduplicates across genomic
-        synonyms. min_partitions changed from 100 → 1000.
+        different single-nucleotide changes in the same codon). Scores are
+        identical across genomic duplicates (PAI3D models protein-level
+        effects), so these are deduplicated with ``distinct()``.
 
     :param ht: The Hail Table to parse.
-    :return: A Hail Table with the PAI3D score, keyed by ``[aa_pos, aa_ref, aa_alt, enst]``.
+    :return: A Hail Table with the PAI3D score, keyed by ``[enst, aa_pos, aa_ref, aa_alt]``.
     """
     ht = ht.annotate(
         **{
@@ -821,15 +786,14 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
         score_PAI3D=hl.float(ht.score_PAI3D),
         percentile_PAI3D=hl.float(ht.percentile_PAI3D),
     )
+
     # Deduplicate: multiple genomic SNVs can encode the same AA change.
-    # Average scores across genomic duplicates (scores are typically identical
-    # since PAI3D models protein-level effects).
-    ht = ht.group_by(
-        AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD, ENSEMBL_TRANSCRIPT_ID_FIELD
-    ).aggregate(
-        score_PAI3D=hl.agg.mean(ht.score_PAI3D),
-        percentile_PAI3D=hl.agg.mean(ht.percentile_PAI3D),
+    # Scores are identical across genomic duplicates (PAI3D models protein-level
+    # effects), so distinct is sufficient.
+    ht = ht.key_by(
+        ENSEMBL_TRANSCRIPT_ID_FIELD, AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD
     )
+    ht = ht.distinct()
     return ht
 
 
@@ -950,11 +914,13 @@ def parse_mpc(ht: hl.Table) -> hl.Table:
 
     The v4.1.1 MPC HT (gs://gcp-public-data--gnomad/papers/2026-rmc/) is keyed by
     (locus, alleles, transcript) and uses the field name 'transcript' instead of
-    the project-standard 'enst'. This function renames it for consistency.
+    the project-standard 'enst'. The rename is handled by ``rename_fields`` in
+    the score config.
 
-    Schema: locus (Locus GRCh38), alleles (Array[str]), transcript (str), mpc (float64)
+    :param ht: The Hail Table to parse.
+    :return: The Hail Table unchanged.
     """
-    return ht.rename({"transcript": ENSEMBL_TRANSCRIPT_ID_FIELD})
+    return ht
 
 
 def parse_cadd(ht: hl.Table) -> hl.Table:
@@ -1074,14 +1040,14 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
     Output schema when run through `import_score` with `get_scores_config()["am_isos"]`::
 
         Row fields:
+            'enst': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
-            'enst': str
             'AM_score': float64
             'enst_orig': str
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'enst']
+        Key: ['enst', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
@@ -1098,10 +1064,10 @@ def parse_am_isoforms(ht: hl.Table) -> hl.Table:
     """
     ht = ht.annotate(
         **{
+            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.transcript_id.split("\.")[0],
             AA_POS_FIELD: hl.int(ht.protein_variant[1:-1]),
             AA_REF_FIELD: ht.protein_variant[0],
             AA_ALT_FIELD: ht.protein_variant[-1],
-            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.transcript_id.split("\.")[0],
         },
         AM_score=hl.float(ht.am_pathogenicity),
         enst_orig=ht.transcript_id,
@@ -1129,14 +1095,14 @@ def parse_am_canonical(ht: hl.Table) -> hl.Table:
     Output schema when run through `import_score` with `get_scores_config()["am_canonical"]`::
 
         Row fields:
+            'uniprot_id': str
             'aa_pos': int32
             'aa_ref': str
             'aa_alt': str
-            'uniprot_id': str
             'AM_score': float64
             'consequence': str
 
-        Key: ['aa_pos', 'aa_ref', 'aa_alt', 'uniprot_id']
+        Key: ['uniprot_id', 'aa_pos', 'aa_ref', 'aa_alt']
 
     .. note::
 
@@ -1160,6 +1126,171 @@ def parse_am_canonical(ht: hl.Table) -> hl.Table:
         },
         AM_score=hl.float(ht.am_pathogenicity),
         consequence=ht.am_class,
+    )
+
+    return ht
+
+
+def parse_eve(ht: hl.Table) -> hl.Table:
+    """
+    Parse the EVE score from imported VCF rows.
+
+    EVE VCFs contain codon-level alleles (trinucleotides, e.g. ``["GCC", "AAA"]``)
+    rather than single-nucleotide variants. Protein-level information is extracted
+    from the VCF INFO fields:
+
+    - ``EVE``: the EVE score (float)
+    - ``ProtMut``: ``{UniProtAccession}_{aa_ref}{aa_pos}{aa_alt}``
+      (e.g. ``Q6TDP4_A68K``)
+    - ``EnsTranscript``: Ensembl transcript ID(s), pipe-delimited
+
+    Output schema when run through ``import_score`` with
+    ``get_scores_config()["eve"]``::
+
+        Row fields:
+            'uniprot_id': str
+            'aa_pos': int32
+            'aa_ref': str
+            'aa_alt': str
+            'eve_score': float64
+            'enst': str
+
+        Key: ['uniprot_id', 'aa_pos', 'aa_ref', 'aa_alt']
+
+    .. note::
+
+        - Multiple codon changes can encode the same amino acid substitution;
+          these are deduplicated with ``distinct()``.
+        - The VCF contig names use GRCh37-style format (e.g. ``1`` instead of
+          ``chr1``) but coordinates are GRCh38; contig recoding is handled in
+          the import config.
+        - The EVE model is protein-level (one model per protein); genomic
+          coordinates are not retained.
+
+    :param ht: Rows Table from ``_import_eve_vcfs``.
+    :return: A Hail Table with the EVE score.
+    """
+    prot_mut = ht.info.ProtMut
+    mutation = prot_mut.split("_")[-1]
+    ht = ht.annotate(
+        **{
+            EVE_STANDALONE_SCORE_FIELD: hl.float(ht.info.EVE),
+            UNIPROT_ID_FIELD: prot_mut.split("_")[0],
+            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.info.EnsTranscript.split("\\|", 2).first(),
+            AA_REF_FIELD: mutation[0],
+            AA_ALT_FIELD: mutation[hl.len(mutation) - 1],
+            AA_POS_FIELD: hl.int(mutation[1 : hl.len(mutation) - 1]),
+        },
+    )
+    # Multiple codon changes can encode the same AA change; deduplicate.
+    ht = ht.key_by(UNIPROT_ID_FIELD, AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD)
+    ht = ht.distinct()
+    return ht
+
+
+def _dbnsfp_locus_alleles(ht: hl.Table) -> hl.Table:
+    """Add GRCh38 ``locus`` and ``alleles`` fields to a dbNSFP table.
+
+    :param ht: dbNSFP Hail Table with ``#chr`` (str), ``pos(1-based)`` (int32),
+        ``ref`` (str), ``alt`` (str) columns.
+    :return: Table with ``locus`` and ``alleles`` fields added.
+    """
+    return ht.annotate(
+        locus=hl.locus(
+            "chr" + ht["#chr"],
+            ht["pos(1-based)"],
+            reference_genome="GRCh38",
+        ),
+        alleles=[ht.ref, ht.alt],
+    )
+
+
+def parse_dbnsfp4(ht: hl.Table) -> hl.Table:
+    """
+    Parse PrimateAI, M-CAP, MVP, and gMVP scores from dbNSFP 4.4a.
+
+    Extracts four scores from the combined dbNSFP Hail Table:
+
+    - **PrimateAI** (variant-level): ``PrimateAI_score`` (float64), ``PrimateAI_pred``
+    - **M-CAP** (variant-level): ``M-CAP_score`` (float64), ``M-CAP_pred``
+    - **MVP** (transcript-level): ``MVP_score`` (semicolon-delimited string)
+    - **gMVP** (transcript-level): ``gMVP_score`` (semicolon-delimited string)
+
+    The transcript-level scores (MVP, gMVP) are semicolon-delimited in dbNSFP,
+    with one value per ``Ensembl_transcriptid`` entry. These are split and
+    exploded to one row per transcript. Variant-level scores (PrimateAI, M-CAP)
+    are carried along and repeated per transcript.
+
+    Output schema when run through ``import_score`` with
+    ``get_scores_config()["dbnsfp4"]``::
+
+        Row fields:
+            'locus': locus<GRCh38>
+            'alleles': array<str>
+            'enst': str
+            'primateai_score': float64
+            'mcap_score': float64
+            'mvp_score': float64
+            'gmvp_score': float64
+            'PrimateAI_pred': str
+            'mcap_pred': str
+
+        Key: ['locus', 'alleles', 'enst']
+
+    .. note::
+
+        - PrimateAI (Sundaram et al. 2018) is a different model from
+          PrimateAI-3D (Gao et al. 2023), which is imported separately as
+          ``pai3d``.
+        - GRCh38 coordinates are native in dbNSFP (``#chr`` / ``pos(1-based)``
+          columns); no liftover needed.
+        - Source: dbNSFP 4.4a combined HT.
+
+    :param ht: dbNSFP 4.4a Hail Table.
+    :return: A Hail Table with all four scores, keyed by variant + transcript.
+    """
+    ht = _dbnsfp_locus_alleles(ht)
+
+    # Filter to rows that have at least one score defined.
+    ht = ht.filter(
+        hl.is_defined(ht.PrimateAI_score)
+        | hl.is_defined(ht["M-CAP_score"])
+        | hl.is_defined(ht.MVP_score)
+        | hl.is_defined(ht.gMVP_score)
+    )
+
+    # Rename variant-level scores.
+    ht = ht.annotate(
+        **{
+            PRIMATEAI_SCORE_FIELD: ht.PrimateAI_score,
+            MCAP_SCORE_FIELD: ht["M-CAP_score"],
+        },
+        mcap_pred=ht["M-CAP_pred"],
+    )
+
+    # Explode transcript-level scores: pair each transcript with its MVP/gMVP
+    # values, explode to one row per transcript.
+    transcripts = ht.Ensembl_transcriptid.split(";")
+    mvp_scores = ht.MVP_score.split(";")
+    gmvp_scores = ht.gMVP_score.split(";")
+    ht = ht.annotate(
+        _triples=hl.zip(transcripts, mvp_scores, gmvp_scores, fill_missing=True)
+    )
+    ht = ht.explode("_triples")
+    ht = ht.annotate(
+        **{
+            ENSEMBL_TRANSCRIPT_ID_FIELD: ht._triples[0],
+            MVP_SCORE_FIELD: hl.if_else(
+                (ht._triples[1] == ".") | hl.is_missing(ht._triples[1]),
+                hl.missing("float64"),
+                hl.float(ht._triples[1]),
+            ),
+            GMVP_SCORE_FIELD: hl.if_else(
+                (ht._triples[2] == ".") | hl.is_missing(ht._triples[2]),
+                hl.missing("float64"),
+                hl.float(ht._triples[2]),
+            ),
+        },
     )
 
     return ht

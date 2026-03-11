@@ -1,6 +1,7 @@
 """Validation functions for imported missense variant scores."""
 
 import logging
+from typing import Optional
 
 import hail as hl
 
@@ -11,6 +12,7 @@ from genetics_gym.resources.constants import (
     ENSEMBL_TRANSCRIPT_ID_FIELD,
     PAI3D_SCORE_FIELD,
     POPEVE_SCORE_FIELD,
+    RASP_SCORE_FIELD,
     SCORE_UNIPROT_VERSIONS,
     UNIPROT_ENTRY_FIELD,
     UNIPROT_ID_FIELD,
@@ -245,7 +247,7 @@ def validate_esm1b_uniprot_mapping(ht: hl.Table) -> hl.Table:
 
     esm1b_uniprot = SCORE_UNIPROT_VERSIONS["esm1b"]
     release = esm1b_uniprot["release"]
-    db = esm1b_uniprot["dbs"][0]
+    db = esm1b_uniprot["db"]
     uniprot_ht = get_uniprot_mapping(release, db).ht()
     n_uniprot = uniprot_ht.count()
     uniprot_ht = uniprot_ht.key_by("id").select("sequence").cache()
@@ -274,34 +276,37 @@ def validate_misfit_uniprot_mapping(ht: hl.Table) -> hl.Table:
     """
     Validate the MisFit UniProt isoform mapping by comparing sequence lengths.
 
-    Compares against UniProt 2021_04 canonical sequence length (primary mapping
-    release) and GENCODE v38 (Ensembl v104) translation sequence length (the
-    Ensembl release MisFit used for gene/transcript selection).
+    Compares against UniProt canonical sequence length (from the release
+    specified in ``SCORE_UNIPROT_VERSIONS["misfit"]``) and GENCODE v38
+    (Ensembl v104) translation sequence length (the Ensembl release MisFit
+    used for gene/transcript selection). Also reports reverse coverage: how
+    many canonical UniProt proteins are missing from MisFit.
+
+    :param ht: The mapped MisFit HT with ``uniprot_id``, ``uniprot_isoform``,
+        ``enst``, and ``aa_pos`` fields.
+    :return: Protein-level HT keyed by ``uniprot_id`` with ``max_aa_pos``,
+        ``resolved``, ``uniprot_seq_len``, ``gencode_v38_seq_len``,
+        ``uniprot_found``, ``seq_len_match``, and ``gencode_v38_match`` fields.
     """
+    misfit_uniprot = SCORE_UNIPROT_VERSIONS["misfit"]
+    release = misfit_uniprot["release"]
+
     # Summarize per-protein: max aa_pos, resolved isoform ID, and enst.
     protein_ht = ht.group_by(
         UNIPROT_ID_FIELD,
         UNIPROT_ISOFORM_FIELD,
         ENSEMBL_TRANSCRIPT_ID_FIELD,
     ).aggregate(max_aa_pos=hl.agg.max(ht[AA_POS_FIELD]))
+    misfit_ids_ht = protein_ht.key_by(UNIPROT_ID_FIELD).select()
 
-    # MisFit uses both sprot and trembl from UniProt 2021_04.
-    # Select only needed fields before union — sprot and trembl have schema
-    # differences in protein_existence (int32 vs str) and features.start/end.
-    _select = ["uniprot_id", "uniprot_isoform_id", "isoform_canonical", "sequence"]
-    uniprot_ht = (
-        get_uniprot_mapping("2021_04", "sprot")
-        .ht()
-        .select(*_select)
-        .union(get_uniprot_mapping("2021_04", "trembl").ht().select(*_select))
-    )
-    canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("uniprot_id")
+    canonical_ht = _get_canonical_uniprot_ht(release)
+    n_uniprot = canonical_ht.count()
 
     # GENCODE v38 (Ensembl v104) translations — protein sequences keyed by enst.
     gencode_v38 = get_gencode_resource("v38", "translations").ht().key_by("enst")
 
     protein_ht = protein_ht.annotate(
-        # Whether parse_misfit resolved a bare accession to a canonical isoform ID.
+        # Whether map_bare_uniprot resolved a bare accession to a canonical isoform ID.
         resolved=(protein_ht[UNIPROT_ID_FIELD] != protein_ht[UNIPROT_ISOFORM_FIELD]),
         # Sequence length of the matched UniProt entry.
         uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence),
@@ -316,17 +321,159 @@ def validate_misfit_uniprot_mapping(ht: hl.Table) -> hl.Table:
         gencode_v38_match=protein_ht.max_aa_pos == protein_ht.gencode_v38_seq_len,
     )
 
+    # Reverse coverage: how many canonical UniProt proteins are missing from MisFit?
+    n_missing = canonical_ht.anti_join(misfit_ids_ht).count()
+    logger.info(
+        f"UniProt {release} canonical coverage:\n"
+        f"  Total canonical proteins:   {n_uniprot}\n"
+        f"  Present in MisFit:          {n_uniprot - n_missing}\n"
+        f"  Missing from MisFit:        {n_missing}"
+    )
+
     return protein_ht.key_by(UNIPROT_ID_FIELD)
 
 
-def validate_rasp_uniprot_mapping(ht: hl.Table) -> hl.Table:
-    """Validate the RaSP UniProt mapping (UniProt 2021_02, bare accessions)."""
-    return _validate_bare_uniprot_mapping(ht, UNIPROT_ID_FIELD, "2021_02")
+def validate_rasp_uniprot_mapping(
+    ht: hl.Table,
+    af_v2_ids: Optional[hl.Table] = None,
+) -> hl.Table:
+    """Validate the RaSP UniProt mapping by comparing sequence lengths.
+
+    Groups by ``uniprot_id``, compares max ``aa_pos`` against canonical
+    sequence length from the UniProt release specified in
+    ``SCORE_UNIPROT_VERSIONS["rasp"]``. Also reports reverse coverage: how
+    many canonical UniProt proteins are missing from RaSP.
+
+    When *af_v2_ids* is provided, the canonical UniProt HT is filtered to
+    only proteins present in the AlphaFold DB v2 human proteome before
+    computing reverse coverage.
+
+    :param ht: The mapped RaSP HT with ``uniprot_id``, ``aa_pos``,
+        ``uniprot_map_id``, and ``uniprot_isoform`` fields.
+    :param af_v2_ids: Optional Hail Table keyed by ``uniprot_id`` with
+        AlphaFold DB v2 accessions. When provided, reverse coverage is
+        computed against only these proteins.
+    :return: Protein-level HT keyed by ``uniprot_id`` with ``max_aa_pos``,
+        ``resolved``, ``uniprot_seq_len``, ``uniprot_found``, and
+        ``seq_len_match`` fields.
+    """
+    rasp_uniprot = SCORE_UNIPROT_VERSIONS["rasp"]
+    release = rasp_uniprot["release"]
+    db = rasp_uniprot["db"]
+
+    protein_ht = ht.group_by(UNIPROT_ID_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(ht[AA_POS_FIELD])
+    )
+    rasp_ids_ht = protein_ht.select()
+
+    dbs = (db,) if db else ("sprot", "trembl")
+    canonical_ht = _get_canonical_uniprot_ht(release, dbs=dbs)
+
+    if af_v2_ids is not None:
+        canonical_ht = canonical_ht.semi_join(af_v2_ids)
+
+    n_uniprot = canonical_ht.count()
+
+    protein_ht = protein_ht.annotate(
+        resolved=hl.bool(False),
+        uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    # Reverse coverage: how many canonical UniProt proteins are missing from RaSP?
+    n_missing = canonical_ht.anti_join(rasp_ids_ht).count()
+    coverage_label = (
+        f"AlphaFold DB v2 ∩ UniProt {release}"
+        if af_v2_ids is not None
+        else f"UniProt {release} {db or 'union'}"
+    )
+    logger.info(
+        f"{coverage_label} canonical coverage:\n"
+        f"  Total canonical proteins:   {n_uniprot}\n"
+        f"  Present in RaSP:            {n_uniprot - n_missing}\n"
+        f"  Missing from RaSP:          {n_missing}"
+    )
+
+    return protein_ht.key_by(UNIPROT_ID_FIELD)
 
 
-def validate_proteinmpnn_uniprot_mapping(ht: hl.Table) -> hl.Table:
-    """Validate the ProteinMPNN UniProt mapping (UniProt 2021_02, bare accessions)."""
-    return _validate_bare_uniprot_mapping(ht, UNIPROT_ID_FIELD, "2021_02")
+def validate_proteinmpnn_uniprot_mapping(
+    ht: hl.Table,
+    af_v2_ids: Optional[hl.Table] = None,
+) -> hl.Table:
+    """Validate the ProteinMPNN UniProt mapping by comparing sequence lengths.
+
+    Groups by ``uniprot_id``, compares max ``aa_pos`` against canonical
+    sequence length from the UniProt release specified in
+    ``SCORE_UNIPROT_VERSIONS["proteinmpnn"]``. Also reports reverse coverage:
+    how many canonical UniProt proteins are missing from ProteinMPNN.
+
+    When *af_v2_ids* is provided, the canonical reference set is filtered to
+    AlphaFold DB v2 proteins before computing reverse coverage.
+
+    :param ht: The mapped ProteinMPNN HT with ``uniprot_id``, ``aa_pos``,
+        ``uniprot_map_id``, and ``uniprot_isoform`` fields.
+    :param af_v2_ids: Optional keyed HT of AlphaFold DB v2 UniProt accessions
+        (keyed by ``uniprot_id``). When provided, reverse coverage is computed
+        against the intersection of canonical UniProt and AF v2.
+    :return: Protein-level HT keyed by ``uniprot_id`` with ``max_aa_pos``,
+        ``resolved``, ``uniprot_seq_len``, ``uniprot_found``, and
+        ``seq_len_match`` fields.
+    """
+    mpnn_uniprot = SCORE_UNIPROT_VERSIONS["proteinmpnn"]
+    release = mpnn_uniprot["release"]
+
+    protein_ht = ht.group_by(UNIPROT_ID_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(ht[AA_POS_FIELD])
+    )
+    mpnn_ids_ht = protein_ht.select()
+
+    canonical_ht = _get_canonical_uniprot_ht(release)
+
+    if af_v2_ids is not None:
+        canonical_ht = canonical_ht.semi_join(af_v2_ids)
+
+    n_uniprot = canonical_ht.count()
+
+    protein_ht = protein_ht.annotate(
+        resolved=hl.bool(False),
+        uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    # Reverse coverage: how many canonical UniProt proteins are missing?
+    missing_ht = canonical_ht.anti_join(mpnn_ids_ht)
+    n_missing = missing_ht.count()
+    coverage_label = (
+        f"AlphaFold DB v2 ∩ UniProt {release}"
+        if af_v2_ids is not None
+        else f"UniProt {release} union"
+    )
+
+    # Check how many missing proteins have sequence length > 1400 aa
+    # (AlphaFold DB v2 truncation threshold for very large proteins).
+    missing_len_counts = missing_ht.aggregate(
+        hl.struct(
+            over_1400=hl.agg.count_where(hl.len(missing_ht.sequence) > 1400),
+            under_or_eq_1400=hl.agg.count_where(hl.len(missing_ht.sequence) <= 1400),
+        )
+    )
+    logger.info(
+        f"{coverage_label} canonical coverage:\n"
+        f"  Total canonical proteins:   {n_uniprot}\n"
+        f"  Present in ProteinMPNN:     {n_uniprot - n_missing}\n"
+        f"  Missing from ProteinMPNN:   {n_missing}\n"
+        f"    seq_len > 1400 aa:        {missing_len_counts.over_1400}\n"
+        f"    seq_len <= 1400 aa:       {missing_len_counts.under_or_eq_1400}"
+    )
+
+    return protein_ht.key_by(UNIPROT_ID_FIELD)
 
 
 def validate_cpt_uniprot_mapping(ht: hl.Table) -> hl.Table:
@@ -335,26 +482,28 @@ def validate_cpt_uniprot_mapping(ht: hl.Table) -> hl.Table:
 
     CPT files are named by UniProt entry name (e.g., TYRO_HUMAN.csv.gz), so the
     ``uniprot_entry`` field contains entry names rather than accession IDs. This
-    function looks up by ``entry_name`` in the UniProt 2022_02 sprot + trembl HT
-    (the closest available release to CPT's May 2022 download). The resolved
+    function looks up by ``entry_name`` in the UniProt HT for the release and
+    database specified in ``SCORE_UNIPROT_VERSIONS["cpt"]``. The resolved
     ``uniprot_id`` accession is included as a non-key field to support
     ``--query-reasons`` API lookups.
+
+    :param ht: The mapped CPT HT with ``uniprot_entry``, ``aa_pos``,
+        ``uniprot_id``, and ``uniprot_isoform`` fields.
+    :return: Protein-level HT keyed by ``uniprot_entry`` with ``max_aa_pos``,
+        ``resolved``, ``uniprot_id``, ``uniprot_seq_len``, ``uniprot_found``,
+        and ``seq_len_match`` fields.
     """
+    cpt_uniprot = SCORE_UNIPROT_VERSIONS["cpt"]
+    release = cpt_uniprot["release"]
+
     protein_ht = ht.group_by(UNIPROT_ENTRY_FIELD).aggregate(
         max_aa_pos=hl.agg.max(ht[AA_POS_FIELD])
     )
+    cpt_ids_ht = protein_ht.select()
 
-    # CPT was downloaded May 2022 — use 2022_02 as the closest available release.
-    # Select only needed fields before union to avoid schema differences
-    # (protein_existence int32 vs str, features.start/end int32 vs str).
-    _select = ["entry_name", "uniprot_id", "isoform_canonical", "sequence"]
-    uniprot_ht = (
-        get_uniprot_mapping("2022_02", "sprot")
-        .ht()
-        .select(*_select)
-        .union(get_uniprot_mapping("2022_02", "trembl").ht().select(*_select))
-    )
+    uniprot_ht = get_uniprot_mapping(release, cpt_uniprot["db"]).ht()
     canonical_ht = uniprot_ht.filter(uniprot_ht.isoform_canonical).key_by("entry_name")
+    n_uniprot = canonical_ht.count()
 
     protein_ht = protein_ht.annotate(
         # CPT uses entry names directly — no isoform resolution.
@@ -368,12 +517,62 @@ def validate_cpt_uniprot_mapping(ht: hl.Table) -> hl.Table:
         seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
     )
 
+    # Reverse coverage: how many canonical UniProt proteins are missing?
+    n_missing = canonical_ht.anti_join(cpt_ids_ht).count()
+    logger.info(
+        f"UniProt {release} canonical coverage:\n"
+        f"  Total canonical proteins:   {n_uniprot}\n"
+        f"  Present in CPT:             {n_uniprot - n_missing}\n"
+        f"  Missing from CPT:           {n_missing}"
+    )
+
     return protein_ht.key_by(UNIPROT_ENTRY_FIELD)
 
 
 def validate_am_canonical_uniprot_mapping(ht: hl.Table) -> hl.Table:
-    """Validate the AM canonical UniProt mapping (UniProt 2021_02, bare accessions)."""
-    return _validate_bare_uniprot_mapping(ht, UNIPROT_ID_FIELD, "2021_02")
+    """Validate the AM canonical UniProt mapping by comparing sequence lengths.
+
+    Groups by ``uniprot_id``, compares max ``aa_pos`` against canonical
+    sequence length from the UniProt release specified in
+    ``SCORE_UNIPROT_VERSIONS["am_canonical"]``. Also reports reverse coverage:
+    how many canonical UniProt proteins are missing from AlphaMissense.
+
+    :param ht: The mapped AM canonical HT with ``uniprot_id``, ``aa_pos``,
+        ``uniprot_map_id``, and ``uniprot_isoform`` fields.
+    :return: Protein-level HT keyed by ``uniprot_id`` with ``max_aa_pos``,
+        ``resolved``, ``uniprot_seq_len``, ``uniprot_found``, and
+        ``seq_len_match`` fields.
+    """
+    am_uniprot = SCORE_UNIPROT_VERSIONS["am_canonical"]
+    release = am_uniprot["release"]
+
+    protein_ht = ht.group_by(UNIPROT_ID_FIELD).aggregate(
+        max_aa_pos=hl.agg.max(ht[AA_POS_FIELD])
+    )
+    am_ids_ht = protein_ht.select()
+
+    canonical_ht = _get_canonical_uniprot_ht(release)
+    n_uniprot = canonical_ht.count()
+
+    protein_ht = protein_ht.annotate(
+        resolved=hl.bool(False),
+        uniprot_seq_len=hl.len(canonical_ht[protein_ht[UNIPROT_ID_FIELD]].sequence),
+    )
+    protein_ht = protein_ht.annotate(
+        uniprot_found=hl.is_defined(protein_ht.uniprot_seq_len),
+        seq_len_match=protein_ht.max_aa_pos == protein_ht.uniprot_seq_len,
+    )
+
+    # Reverse coverage: how many canonical UniProt proteins are missing?
+    n_missing = canonical_ht.anti_join(am_ids_ht).count()
+    logger.info(
+        f"UniProt {release} canonical coverage:\n"
+        f"  Total canonical proteins:   {n_uniprot}\n"
+        f"  Present in AM canonical:    {n_uniprot - n_missing}\n"
+        f"  Missing from AM canonical:  {n_missing}"
+    )
+
+    return protein_ht.key_by(UNIPROT_ID_FIELD)
 
 
 def validate_popeve(ht: hl.Table) -> hl.Table:
@@ -392,6 +591,11 @@ def validate_popeve(ht: hl.Table) -> hl.Table:
         max_aa_pos=hl.agg.max(ht[AA_POS_FIELD]),
     )
     return protein_ht.key_by("NP")
+
+
+def validate_rasp_coverage(ht: hl.Table) -> hl.Table:
+    """Validate RaSP per-protein coverage and completeness."""
+    return _validate_coverage(ht, UNIPROT_ID_FIELD, RASP_SCORE_FIELD)
 
 
 def validate_pai3d(ht: hl.Table) -> hl.Table:
@@ -554,6 +758,11 @@ def log_popeve_validation_summary(ht, score_name):
         ht.filter(ht.n_missing_score > 0).show()
 
 
+def log_rasp_coverage_summary(ht, score_name):
+    """Log RaSP coverage and completeness statistics."""
+    _log_coverage_summary(ht, score_name, "proteins (UniProt IDs)")
+
+
 def log_pai3d_validation_summary(ht, score_name):
     """Log PAI3D coverage and completeness statistics."""
     _log_coverage_summary(ht, score_name, "transcripts (ENST)")
@@ -595,6 +804,7 @@ VALIDATORS = {
 # Scores that use a coverage-based validator instead of UniProt sequence-length
 # validation. Each entry is (validate_func, log_func, label).
 COVERAGE_VALIDATORS = {
+    "rasp": (validate_rasp_coverage, log_rasp_coverage_summary, "RaSP"),
     "popeve": (validate_popeve, log_popeve_validation_summary, "popEVE"),
     "am_isos": (
         validate_am_isoforms,
