@@ -24,7 +24,6 @@ This document describes each variant effect prediction score imported by `data_p
 | CADD v1.7 | locus, alleles | -- | -- | -- | Ensembl 110 / GENCODE 44 (VEP v110) | GRCh38 | [Kircher et al. 2014](https://doi.org/10.1038/ng.2892); [Schubach et al. 2024](https://doi.org/10.1093/nar/gkad989) | [Web](https://cadd.gs.washington.edu/); [GitHub](https://github.com/kircherlab/CADD-scripts) |
 | GPN-MSA | locus, alleles | -- | 8,804,242,314 | -- | Ensembl 109 / GENCODE 43 | GRCh38 | [Benegas et al. 2025](https://doi.org/10.1038/s41587-024-02511-w) | [GitHub](https://github.com/songlab-cal/gpn); [HuggingFace](https://huggingface.co/datasets/songlab/gpn-msa-hg38-scores) |
 | phyloP | locus | -- | 2,852,623,265 | -- | -- | GRCh38 | [Pollard et al. 2010](https://doi.org/10.1101/gr.097857.109); [Zoonomia Consortium 2020](https://doi.org/10.1038/s41586-020-2876-6); [Christmas et al. 2023](https://doi.org/10.1126/science.abn3943) | [PHAST](http://compgen.cshl.edu/phast/); [Cactus 241-way](https://hgdownload.cse.ucsc.edu/goldenPath/hg38/cactus241way/) |
-| EVE | uniprot_id, aa_pos, aa_ref, aa_alt | ~3,000 proteins | -- | -- | -- | GRCh38 (coordinates) | [Frazer et al. 2021](https://doi.org/10.1038/s41586-021-04043-8) | [Web](https://evemodel.org/); [GitHub](https://github.com/OATML-Markslab/EVE) |
 | dbNSFP4 (PrimateAI, M-CAP, MVP, gMVP) | locus, alleles, enst | -- | -- | -- | Ensembl (via dbNSFP 4.4a) | GRCh38 (via dbNSFP) | [Sundaram 2018](https://doi.org/10.1038/s41588-018-0167-z); [Jagadeesh 2016](https://doi.org/10.1038/ng.3703); [Qi 2021](https://doi.org/10.1093/nar/gkaa1113); [Li 2022](https://doi.org/10.1038/s41467-022-34025-5) | [dbNSFP](https://sites.google.com/site/jpaborern/dbnsfp) |
 
 ---
@@ -413,34 +412,6 @@ For the 26 proteins with `seq_len_match = False` (max_aa_pos not matching UniPro
 - **MSA source:** UniRef100 downloaded **March 2022**, used to build MSAs via the EVCouplings pipeline (Jackhmmer). This is a newer download than the original EVE paper (April 2020).
 - **Coverage:** ~18,395 genes implied by the Bonferroni correction denominator in the paper. All 19 possible amino acid substitutions at each position per protein.
 - **Severity threshold:** -5.056 on the popEVE scale, where variants below this have "99.99% probability of being highly deleterious" (determined by a label-free two-component Gaussian mixture model).
-
-### EVE
-
-#### Import
-
-- **Score field:** `eve_score`
-- **Key:** `[uniprot_id, aa_pos, aa_ref, aa_alt]`
-- **Directionality:** Higher = more deleterious
-- **Input format:** Individual per-protein VCF files (~3k proteins), each containing codon-level alleles (trinucleotide ref/alt). Protein-level information is encoded in the VCF INFO fields:
-
-  ```
-  INFO/EVE: EVE score (float)
-  INFO/ProtMut: {UniProtAccession}_{aa_ref}{aa_pos}{aa_alt} (e.g. Q6TDP4_A68K)
-  INFO/EnsTranscript: Ensembl transcript ID(s), pipe-delimited
-  ```
-
-- **VCF contig format:** Contig names use GRCh37-style format (e.g. `1` instead of `chr1`) but coordinates are GRCh38. Contig recoding is applied during import.
-- **Deduplication:** Multiple codon changes can encode the same amino acid substitution. These are deduplicated with `distinct()` on the protein-level key.
-- **Genome build:** GRCh38 (coordinates in VCFs; protein-level key used for output)
-- **Position:** 1-based amino acid position (extracted from `ProtMut`)
-- **Source:** `gs://gnomad-julia/genetics_gym/resources/raw_vsm/eve_3k_vcfs/*.vcf`
-- **Original download:** Bulk download from [evemodel.org](https://evemodel.org/download/bulk)
-
-#### Method
-
-- **Score type:** Evolutionary index (log-likelihood ratio) from a Bayesian Variational Autoencoder (VAE) trained on a multiple sequence alignment per protein family. Higher scores indicate more pathogenic variants. Uses the same EVE model as in popEVE but applied to ~3k proteins.
-- **Model:** Bayesian VAE trained per protein family on deep multiple sequence alignments. The latent space captures evolutionary constraints on amino acid variation.
-- **Coverage:** ~3,000 human proteins with available multiple sequence alignments.
 
 ---
 

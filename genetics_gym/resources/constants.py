@@ -23,7 +23,7 @@ UNIPROT_DBS = ["sprot", "trembl"]
 UNIPROT_DAT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02"]
 """Releases that have raw TrEMBL DAT files (may be deleted after extraction)."""
 
-GENCODE_VERSIONS = ["v38", "v39", "v44"]
+GENCODE_VERSIONS = ["v35", "v38", "v39", "v44"]
 """Available GENCODE versions."""
 
 ########################################################################################
@@ -172,8 +172,6 @@ SIFT_SCORE_FIELD = "sift_score"
 """The SIFT score field."""
 PHYLOP_SCORE_FIELD = "phylop"
 """The phyloP score field."""
-EVE_STANDALONE_SCORE_FIELD = "eve_score"
-"""The standalone EVE score field (distinct from EVE within popEVE)."""
 MCAP_SCORE_FIELD = "mcap_score"
 """The M-CAP score field."""
 MVP_SCORE_FIELD = "mvp_score"
@@ -200,7 +198,6 @@ SCORE_FIELDS = {
     "am_canonical": [AM_SCORE_FIELD],
     "sift": [SIFT_SCORE_FIELD],
     "phylop": [PHYLOP_SCORE_FIELD],
-    "eve": [EVE_STANDALONE_SCORE_FIELD],
     "dbnsfp4": [
         PRIMATEAI_SCORE_FIELD,
         MCAP_SCORE_FIELD,
@@ -237,7 +234,6 @@ SCORE_KEY_GROUPS = {
     "gpn_msa": "variant",
     "sift": "variant_transcript",
     "phylop": "locus",
-    "eve": "aa_substitution_uniprot",
     "dbnsfp4": "variant_transcript",
 }
 """The key group for each score resource."""
@@ -280,8 +276,6 @@ HIGHER_IS_LESS_DELETERIOUS = {
     # phyloP: higher scores indicate more conservation, meaning a mutation is more
     # likely to be deleterious. Higher score = more deleterious.
     "phylop": {PHYLOP_SCORE_FIELD: False},
-    # EVE: higher scores indicate more pathogenic variants.
-    "eve": {EVE_STANDALONE_SCORE_FIELD: False},
     # dbNSFP4: all four scores have higher = more deleterious.
     "dbnsfp4": {
         PRIMATEAI_SCORE_FIELD: False,

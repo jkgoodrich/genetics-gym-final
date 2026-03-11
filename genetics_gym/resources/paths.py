@@ -84,9 +84,6 @@ AF_DB_V2_UNIPROT_IDS_PATH = (
 CADD_PATH = "gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz"
 """GCS path for CADD whole-genome SNV scores."""
 
-EVE_VCF_PATH = "gs://gnomad-julia/genetics_gym/resources/raw_vsm/eve_3k_vcfs/*.vcf"
-"""GCS path for EVE per-protein VCF files (~3k proteins)."""
-
 DBNSFP_HT_PATH = (
     "gs://gnomad-julia/genetics_gym/resources/raw_vsm/dbNSFP4/dbNSFP_combined.ht"
 )

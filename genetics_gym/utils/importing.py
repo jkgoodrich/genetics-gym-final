@@ -14,7 +14,6 @@ from genetics_gym.resources.constants import (
     ENSEMBL_TRANSCRIPT_ID_FIELD,
     ESM1B_SCORE_FIELD,
     ESM_1V_SCORE_FIELD,
-    EVE_STANDALONE_SCORE_FIELD,
     GENE_SYMBOL_FIELD,
     GMVP_SCORE_FIELD,
     LINKER_VEP_VERSION,
@@ -34,7 +33,6 @@ from genetics_gym.resources.paths import (
     CPT_PATH,
     DBNSFP_HT_PATH,
     ESM1B_PATH,
-    EVE_VCF_PATH,
     GPN_MSA_PATH,
     MISFIT_PATH,
     POPEVE_PATH,
@@ -55,19 +53,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger("genetics_gym_import")
 logger.setLevel(logging.INFO)
-
-
-def _import_eve_vcfs(path: str, **kwargs) -> hl.Table:
-    """Import EVE per-protein VCFs and return a rows table.
-
-    Wrapper around ``hl.import_vcf`` that converts the MatrixTable to a rows
-    Table, since ``import_score`` expects a Table.
-
-    :param path: Glob path to EVE VCF files.
-    :param kwargs: Additional keyword arguments passed to ``hl.import_vcf``.
-    :return: Rows Table from the imported VCFs.
-    """
-    return hl.import_vcf(path, **kwargs).rows()
 
 
 def get_af_db_v2_uniprot_ids() -> hl.Table:
@@ -283,22 +268,6 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
         "phylop": {
             "path": PHYLOP.path,
             "import_func": hl.read_table,
-        },
-        "eve": {
-            "path": EVE_VCF_PATH,
-            "import_func": _import_eve_vcfs,
-            "import_args": {
-                "reference_genome": "GRCh38",
-                "contig_recoding": {
-                    str(i): f"chr{i}" for i in list(range(1, 23)) + ["X", "Y"]
-                },
-            },
-            "parse_func": parse_eve,
-            "select_fields": [
-                *SCORE_FIELDS["eve"],
-                ENSEMBL_TRANSCRIPT_ID_FIELD,
-            ],
-            "repartition_partitions": 1000,
         },
         "dbnsfp4": {
             "path": DBNSFP_HT_PATH,
@@ -1128,63 +1097,6 @@ def parse_am_canonical(ht: hl.Table) -> hl.Table:
         consequence=ht.am_class,
     )
 
-    return ht
-
-
-def parse_eve(ht: hl.Table) -> hl.Table:
-    """
-    Parse the EVE score from imported VCF rows.
-
-    EVE VCFs contain codon-level alleles (trinucleotides, e.g. ``["GCC", "AAA"]``)
-    rather than single-nucleotide variants. Protein-level information is extracted
-    from the VCF INFO fields:
-
-    - ``EVE``: the EVE score (float)
-    - ``ProtMut``: ``{UniProtAccession}_{aa_ref}{aa_pos}{aa_alt}``
-      (e.g. ``Q6TDP4_A68K``)
-    - ``EnsTranscript``: Ensembl transcript ID(s), pipe-delimited
-
-    Output schema when run through ``import_score`` with
-    ``get_scores_config()["eve"]``::
-
-        Row fields:
-            'uniprot_id': str
-            'aa_pos': int32
-            'aa_ref': str
-            'aa_alt': str
-            'eve_score': float64
-            'enst': str
-
-        Key: ['uniprot_id', 'aa_pos', 'aa_ref', 'aa_alt']
-
-    .. note::
-
-        - Multiple codon changes can encode the same amino acid substitution;
-          these are deduplicated with ``distinct()``.
-        - The VCF contig names use GRCh37-style format (e.g. ``1`` instead of
-          ``chr1``) but coordinates are GRCh38; contig recoding is handled in
-          the import config.
-        - The EVE model is protein-level (one model per protein); genomic
-          coordinates are not retained.
-
-    :param ht: Rows Table from ``_import_eve_vcfs``.
-    :return: A Hail Table with the EVE score.
-    """
-    prot_mut = ht.info.ProtMut
-    mutation = prot_mut.split("_")[-1]
-    ht = ht.annotate(
-        **{
-            EVE_STANDALONE_SCORE_FIELD: hl.float(ht.info.EVE),
-            UNIPROT_ID_FIELD: prot_mut.split("_")[0],
-            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.info.EnsTranscript.split("\\|", 2).first(),
-            AA_REF_FIELD: mutation[0],
-            AA_ALT_FIELD: mutation[hl.len(mutation) - 1],
-            AA_POS_FIELD: hl.int(mutation[1 : hl.len(mutation) - 1]),
-        },
-    )
-    # Multiple codon changes can encode the same AA change; deduplicate.
-    ht = ht.key_by(UNIPROT_ID_FIELD, AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD)
-    ht = ht.distinct()
     return ht
 
 
