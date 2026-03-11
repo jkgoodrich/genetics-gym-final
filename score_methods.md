@@ -24,7 +24,8 @@ This document describes each variant effect prediction score imported by `data_p
 | CADD v1.7 | locus, alleles | -- | -- | -- | Ensembl 110 / GENCODE 44 (VEP v110) | GRCh38 | [Kircher et al. 2014](https://doi.org/10.1038/ng.2892); [Schubach et al. 2024](https://doi.org/10.1093/nar/gkad989) | [Web](https://cadd.gs.washington.edu/); [GitHub](https://github.com/kircherlab/CADD-scripts) |
 | GPN-MSA | locus, alleles | -- | 8,804,242,314 | -- | Ensembl 109 / GENCODE 43 | GRCh38 | [Benegas et al. 2025](https://doi.org/10.1038/s41587-024-02511-w) | [GitHub](https://github.com/songlab-cal/gpn); [HuggingFace](https://huggingface.co/datasets/songlab/gpn-msa-hg38-scores) |
 | phyloP | locus | -- | 2,852,623,265 | -- | -- | GRCh38 | [Pollard et al. 2010](https://doi.org/10.1101/gr.097857.109); [Zoonomia Consortium 2020](https://doi.org/10.1038/s41586-020-2876-6); [Christmas et al. 2023](https://doi.org/10.1126/science.abn3943) | [PHAST](http://compgen.cshl.edu/phast/); [Cactus 241-way](https://hgdownload.cse.ucsc.edu/goldenPath/hg38/cactus241way/) |
-| dbNSFP4 (PrimateAI, M-CAP, MVP, gMVP) | locus, alleles, enst | -- | -- | -- | Ensembl (via dbNSFP 4.4a) | GRCh38 (via dbNSFP) | [Sundaram 2018](https://doi.org/10.1038/s41588-018-0167-z); [Jagadeesh 2016](https://doi.org/10.1038/ng.3703); [Qi 2021](https://doi.org/10.1093/nar/gkaa1113); [Li 2022](https://doi.org/10.1038/s41467-022-34025-5) | [dbNSFP](https://sites.google.com/site/jpaborern/dbnsfp) |
+| dbNSFP4 variant (PrimateAI, M-CAP) | locus, alleles | -- | -- | -- | -- | GRCh38 (via dbNSFP 4.4a) | [Sundaram 2018](https://doi.org/10.1038/s41588-018-0167-z); [Jagadeesh 2016](https://doi.org/10.1038/ng.3703) | [dbNSFP](https://sites.google.com/site/jpaborern/dbnsfp) |
+| dbNSFP4 transcript (MVP, gMVP) | locus, alleles, enst | -- | -- | -- | GENCODE v29 / Ensembl 94 (dbNSFP 4.4a) | GRCh38 (via dbNSFP 4.4a) | [Qi 2021](https://doi.org/10.1093/nar/gkaa1113); [Li 2022](https://doi.org/10.1038/s41467-022-34025-5) | [dbNSFP](https://sites.google.com/site/jpaborern/dbnsfp) |
 
 ---
 
@@ -757,19 +758,19 @@ The very low sequence match rate is expected: PAI3D uses Ensembl 101 / GENCODE v
 - **Coverage:** Pre-scored for all ~8.6–9 billion possible SNVs across the human reference genome (3 alt alleles × ~3 billion positions). Indels up to 50 bp supported but not exhaustively pre-scored (gnomAD v4.0 indels available as pre-scored sets). Whole-genome SNV file: ~81 GB (GRCh38 v1.7).
 - **Missing value handling:** Missing annotations imputed to genome-wide averages or zero; Boolean "undefined" indicator variables signal when values are absent (e.g., SIFT/PolyPhen only defined for coding variants).
 
-### dbNSFP4 (PrimateAI, M-CAP, MVP, gMVP)
+### dbNSFP4 variant-level (PrimateAI, M-CAP)
 
 #### Import
 
-- **Score fields:** `primateai_score`, `mcap_score`, `mvp_score`, `gmvp_score`
+- **Score fields:** `primateai_score`, `mcap_score`
 - **Additional fields:** `PrimateAI_pred` (`D`/`T`), `mcap_pred` (`D`/`T`)
-- **Key:** `[locus, alleles, enst]`
-- **Directionality:** Higher = more deleterious (all four scores)
-- **Input format:** dbNSFP 4.4a combined Hail Table. PrimateAI and M-CAP are variant-level (single float per variant). MVP and gMVP are transcript-level (semicolon-delimited, one value per `Ensembl_transcriptid` entry). During import, the transcript-level scores are split and exploded to one row per transcript; variant-level scores are carried along.
+- **Key:** `[locus, alleles]`
+- **Directionality:** Higher = more deleterious (both scores)
+- **Input format:** dbNSFP 4.4a combined Hail Table. Both scores are variant-level (single float per variant, not per-transcript).
 
   ```
-  #chr  pos(1-based)  ref  alt  ...  PrimateAI_score  M-CAP_score  MVP_score      gMVP_score     Ensembl_transcriptid
-  1     65565         A    C    ...  0.842            0.034        0.123;0.456    0.789;0.321    ENST00000641515;ENST00000123456
+  #chr  pos(1-based)  ref  alt  ...  PrimateAI_score  PrimateAI_pred  M-CAP_score  M-CAP_pred
+  1     65565         A    C    ...  0.842            D               0.034        T
   ```
 
 - **Genome build:** GRCh38 (native coordinates in dbNSFP `#chr` / `pos(1-based)` columns)
@@ -779,6 +780,27 @@ The very low sequence match rate is expected: PAI3D uses Ensembl 101 / GENCODE v
 
 - **PrimateAI** ([Sundaram et al. 2018](https://doi.org/10.1038/s41588-018-0167-z)): Deep residual neural network trained on common variants in non-human primate species. Variants common in primates are presumed benign. This is the original PrimateAI, distinct from PrimateAI-3D (Gao et al. 2023) which is imported separately as `pai3d`.
 - **M-CAP** ([Jagadeesh et al. 2016](https://doi.org/10.1038/ng.3703)): Mendelian Clinically Applicable Pathogenicity score. Gradient boosting tree ensemble combining 9 existing pathogenicity scores (SIFT, PolyPhen-2, CADD, etc.) with conservation and allele frequency features. Recommended threshold: 0.025 (controls FPR at ≤5%).
+
+### dbNSFP4 transcript-level (MVP, gMVP)
+
+#### Import
+
+- **Score fields:** `mvp_score`, `gmvp_score`
+- **Key:** `[locus, alleles, enst]`
+- **Directionality:** Higher = more deleterious (both scores)
+- **Ensembl version:** GENCODE v29 / Ensembl 94 (from dbNSFP 4.4a)
+- **Input format:** dbNSFP 4.4a combined Hail Table. Both scores are semicolon-delimited (one value per `Ensembl_transcriptid` entry). During import, transcript and score arrays are paired, exploded to one row per transcript, and converted to float64.
+
+  ```
+  #chr  pos(1-based)  ref  alt  ...  MVP_score      gMVP_score     Ensembl_transcriptid
+  1     65565         A    C    ...  0.123;0.456    0.789;0.321    ENST00000641515;ENST00000123456
+  ```
+
+- **Genome build:** GRCh38 (native coordinates in dbNSFP `#chr` / `pos(1-based)` columns)
+- **Source:** `gs://gnomad-julia/genetics_gym/resources/raw_vsm/dbNSFP4/dbNSFP_combined.ht`
+
+#### Method
+
 - **MVP** ([Qi et al. 2021](https://doi.org/10.1093/nar/gkaa1113)): Missense Variant Pathogenicity prediction. Deep residual network combining evolutionary conservation, protein context, and gene constraint features. Transcript-level predictions.
 - **gMVP** ([Li et al. 2022](https://doi.org/10.1038/s41467-022-34025-5)): Graph-based extension of MVP incorporating 3D protein structure via graph neural networks over AlphaFold2-predicted structures. Transcript-level predictions.
 

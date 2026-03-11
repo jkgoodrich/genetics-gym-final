@@ -269,15 +269,20 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "path": PHYLOP.path,
             "import_func": hl.read_table,
         },
-        "dbnsfp4": {
+        "dbnsfp4_variant": {
             "path": DBNSFP_HT_PATH,
             "import_func": hl.read_table,
-            "parse_func": parse_dbnsfp4,
+            "parse_func": parse_dbnsfp4_variant,
             "select_fields": [
-                *SCORE_FIELDS["dbnsfp4"],
+                *SCORE_FIELDS["dbnsfp4_variant"],
                 "PrimateAI_pred",
                 "mcap_pred",
             ],
+        },
+        "dbnsfp4_transcript": {
+            "path": DBNSFP_HT_PATH,
+            "import_func": hl.read_table,
+            "parse_func": parse_dbnsfp4_transcript,
         },
     }
 
@@ -1117,61 +1122,32 @@ def _dbnsfp_locus_alleles(ht: hl.Table) -> hl.Table:
     )
 
 
-def parse_dbnsfp4(ht: hl.Table) -> hl.Table:
-    """
-    Parse PrimateAI, M-CAP, MVP, and gMVP scores from dbNSFP 4.4a.
-
-    Extracts four scores from the combined dbNSFP Hail Table:
-
-    - **PrimateAI** (variant-level): ``PrimateAI_score`` (float64), ``PrimateAI_pred``
-    - **M-CAP** (variant-level): ``M-CAP_score`` (float64), ``M-CAP_pred``
-    - **MVP** (transcript-level): ``MVP_score`` (semicolon-delimited string)
-    - **gMVP** (transcript-level): ``gMVP_score`` (semicolon-delimited string)
-
-    The transcript-level scores (MVP, gMVP) are semicolon-delimited in dbNSFP,
-    with one value per ``Ensembl_transcriptid`` entry. These are split and
-    exploded to one row per transcript. Variant-level scores (PrimateAI, M-CAP)
-    are carried along and repeated per transcript.
+def parse_dbnsfp4_variant(ht: hl.Table) -> hl.Table:
+    """Parse PrimateAI and M-CAP variant-level scores from dbNSFP 4.4a.
 
     Output schema when run through ``import_score`` with
-    ``get_scores_config()["dbnsfp4"]``::
+    ``get_scores_config()["dbnsfp4_variant"]``::
 
         Row fields:
             'locus': locus<GRCh38>
             'alleles': array<str>
-            'enst': str
             'primateai_score': float64
             'mcap_score': float64
-            'mvp_score': float64
-            'gmvp_score': float64
             'PrimateAI_pred': str
             'mcap_pred': str
 
-        Key: ['locus', 'alleles', 'enst']
+        Key: ['locus', 'alleles']
 
     .. note::
 
-        - PrimateAI (Sundaram et al. 2018) is a different model from
-          PrimateAI-3D (Gao et al. 2023), which is imported separately as
-          ``pai3d``.
-        - GRCh38 coordinates are native in dbNSFP (``#chr`` / ``pos(1-based)``
-          columns); no liftover needed.
-        - Source: dbNSFP 4.4a combined HT.
+        PrimateAI (Sundaram et al. 2018) is distinct from PrimateAI-3D
+        (Gao et al. 2023), which is imported separately as ``pai3d``.
 
     :param ht: dbNSFP 4.4a Hail Table.
-    :return: A Hail Table with all four scores, keyed by variant + transcript.
+    :return: Variant-level table with PrimateAI and M-CAP scores.
     """
     ht = _dbnsfp_locus_alleles(ht)
-
-    # Filter to rows that have at least one score defined.
-    ht = ht.filter(
-        hl.is_defined(ht.PrimateAI_score)
-        | hl.is_defined(ht["M-CAP_score"])
-        | hl.is_defined(ht.MVP_score)
-        | hl.is_defined(ht.gMVP_score)
-    )
-
-    # Rename variant-level scores.
+    ht = ht.filter(hl.is_defined(ht.PrimateAI_score) | hl.is_defined(ht["M-CAP_score"]))
     ht = ht.annotate(
         **{
             PRIMATEAI_SCORE_FIELD: ht.PrimateAI_score,
@@ -1179,9 +1155,38 @@ def parse_dbnsfp4(ht: hl.Table) -> hl.Table:
         },
         mcap_pred=ht["M-CAP_pred"],
     )
+    return ht
 
-    # Explode transcript-level scores: pair each transcript with its MVP/gMVP
-    # values, explode to one row per transcript.
+
+def parse_dbnsfp4_transcript(ht: hl.Table) -> hl.Table:
+    """Parse MVP and gMVP transcript-level scores from dbNSFP 4.4a.
+
+    MVP and gMVP are semicolon-delimited in dbNSFP (one value per
+    ``Ensembl_transcriptid`` entry). These are split and exploded to one row
+    per transcript, then converted to float64.
+
+    .. note::
+
+        dbNSFP 4.4a uses GENCODE v29 / Ensembl 94 for transcript IDs.
+
+    Output schema when run through ``import_score`` with
+    ``get_scores_config()["dbnsfp4_transcript"]``::
+
+        Row fields:
+            'locus': locus<GRCh38>
+            'alleles': array<str>
+            'enst': str
+            'mvp_score': float64
+            'gmvp_score': float64
+
+        Key: ['locus', 'alleles', 'enst']
+
+    :param ht: dbNSFP 4.4a Hail Table.
+    :return: Transcript-level table with MVP and gMVP scores.
+    """
+    ht = _dbnsfp_locus_alleles(ht)
+    ht = ht.filter(hl.is_defined(ht.MVP_score) | hl.is_defined(ht.gMVP_score))
+
     transcripts = ht.Ensembl_transcriptid.split(";")
     mvp_scores = ht.MVP_score.split(";")
     gmvp_scores = ht.gMVP_score.split(";")
@@ -1204,5 +1209,4 @@ def parse_dbnsfp4(ht: hl.Table) -> hl.Table:
             ),
         },
     )
-
     return ht

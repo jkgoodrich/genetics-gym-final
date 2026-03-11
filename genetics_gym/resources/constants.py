@@ -198,12 +198,8 @@ SCORE_FIELDS = {
     "am_canonical": [AM_SCORE_FIELD],
     "sift": [SIFT_SCORE_FIELD],
     "phylop": [PHYLOP_SCORE_FIELD],
-    "dbnsfp4": [
-        PRIMATEAI_SCORE_FIELD,
-        MCAP_SCORE_FIELD,
-        MVP_SCORE_FIELD,
-        GMVP_SCORE_FIELD,
-    ],
+    "dbnsfp4_variant": [PRIMATEAI_SCORE_FIELD, MCAP_SCORE_FIELD],
+    "dbnsfp4_transcript": [MVP_SCORE_FIELD, GMVP_SCORE_FIELD],
 }
 """The score fields in each score resource."""
 
@@ -234,7 +230,9 @@ SCORE_KEY_GROUPS = {
     "gpn_msa": "variant",
     "sift": "variant_transcript",
     "phylop": "locus",
-    "dbnsfp4": "variant_transcript",
+    # dbNSFP 4.4a uses GENCODE v29 / Ensembl 94 for Ensembl_transcriptid.
+    "dbnsfp4_variant": "variant",
+    "dbnsfp4_transcript": "variant_transcript",
 }
 """The key group for each score resource."""
 
@@ -277,9 +275,11 @@ HIGHER_IS_LESS_DELETERIOUS = {
     # likely to be deleterious. Higher score = more deleterious.
     "phylop": {PHYLOP_SCORE_FIELD: False},
     # dbNSFP4: all four scores have higher = more deleterious.
-    "dbnsfp4": {
+    "dbnsfp4_variant": {
         PRIMATEAI_SCORE_FIELD: False,
         MCAP_SCORE_FIELD: False,
+    },
+    "dbnsfp4_transcript": {
         MVP_SCORE_FIELD: False,
         GMVP_SCORE_FIELD: False,
     },
