@@ -10,6 +10,7 @@ from genetics_gym.resources.constants import (
     GENCODE_VERSIONS,
     LINKER_GENCODE_VERSION,
     LINKER_VEP_VERSION,
+    REFSEQ_RELEASES,
     TEST_GENE_INTERVALS,
     UNIPROT_DAT_RELEASES,
     UNIPROT_DBS,
@@ -20,6 +21,8 @@ from genetics_gym.resources.resources import (
     MISSENSE_TRANSCRIPT_LINKER,
     get_gencode_input_path,
     get_gencode_resource,
+    get_refseq_input_path,
+    get_refseq_resource,
     get_uniprot_dat_path,
     get_uniprot_input_path,
     get_uniprot_isoform_fasta_path,
@@ -32,6 +35,7 @@ from genetics_gym.utils.linkers import (
     build_missense_transcript_linker,
     convert_fasta_to_table,
     convert_gencode_transcripts_fasta_to_table,
+    convert_refseq_fasta_to_table,
     explode_gencode_positions,
     import_gencode_gtf,
     make_gencode_cds_table,
@@ -101,6 +105,15 @@ def main(args):
             ht = hts[0].union(hts[1])
             ht.write(get_uniprot_mapping(release).path, overwrite=overwrite)
             logger.info(f"Finished unioning mappings for release {release}")
+
+    if args.build_refseq_proteins:
+        for release in args.refseq_releases:
+            logger.info(f"Building RefSeq {release} protein table...")
+            fasta_path = get_refseq_input_path(release)
+            res = get_refseq_resource(release)
+            ht = convert_refseq_fasta_to_table(fasta_path)
+            ht = ht.checkpoint(res.path, overwrite=overwrite)
+            logger.info(f"RefSeq {release} protein table: {ht.count()} rows")
 
     if args.build_gencode_transcripts:
         for version in args.gencode_versions:
@@ -232,6 +245,20 @@ def get_parser():
         type=int,
         default=None,
         help="Limit the number of human entries to process (for testing).",
+    )
+
+    # RefSeq proteins.
+    parser.add_argument(
+        "--build-refseq-proteins",
+        help="Build RefSeq protein table from FASTA files.",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--refseq-releases",
+        help="RefSeq release(s) to process (default: all).",
+        nargs="+",
+        default=REFSEQ_RELEASES,
+        choices=REFSEQ_RELEASES,
     )
 
     # GENCODE tables.

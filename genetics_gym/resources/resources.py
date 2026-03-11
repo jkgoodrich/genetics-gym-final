@@ -6,6 +6,7 @@ from gnomad.resources.resource_utils import TableResource
 
 from genetics_gym.resources.constants import (
     GENCODE_VERSIONS,
+    REFSEQ_RELEASES,
     UNIPROT_DAT_RELEASES,
     UNIPROT_DBS,
     UNIPROT_RELEASES,
@@ -20,6 +21,8 @@ from genetics_gym.resources.paths import (
     PHYLOP_HT_PATH,
     PROTEINMPNN_HT_PATH,
     RASP_HT_PATH,
+    REFSEQ_INPUT_BASE,
+    REFSEQ_LINKER_BASE,
     UNIPROT_BASE,
 )
 
@@ -198,6 +201,37 @@ def get_gencode_resource(version: str, data_type: str) -> TableResource:
         raise ValueError(
             f"Data type {data_type!r} not found. Available: {_GENCODE_RESOURCES}"
         )
+
+
+########################################################################################
+# RefSeq resource paths
+########################################################################################
+
+
+def get_refseq_input_path(release: str) -> str:
+    """Get the GCS input path pattern for RefSeq protein FASTA files.
+
+    :param release: The RefSeq release date string (e.g. "2026-03-10").
+    :return: Glob pattern matching all RefSeq protein FASTA files for the release.
+    """
+    if release not in REFSEQ_RELEASES:
+        raise ValueError(
+            f"RefSeq release {release!r} not found. Available: {REFSEQ_RELEASES}"
+        )
+    return f"{REFSEQ_INPUT_BASE}/{release}/human.*.protein.faa.gz"
+
+
+def get_refseq_resource(release: str) -> TableResource:
+    """Get the TableResource for a RefSeq protein HT.
+
+    :param release: The RefSeq release date string (e.g. "2026-03-10").
+    :return: The TableResource for the RefSeq protein HT.
+    """
+    if release not in REFSEQ_RELEASES:
+        raise ValueError(
+            f"RefSeq release {release!r} not found. Available: {REFSEQ_RELEASES}"
+        )
+    return TableResource(f"{REFSEQ_LINKER_BASE}/refseq_{release}_proteins.ht")
 
 
 ########################################################################################

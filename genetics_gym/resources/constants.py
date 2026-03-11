@@ -26,6 +26,9 @@ UNIPROT_DAT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02"]
 GENCODE_VERSIONS = ["v35", "v38", "v39", "v44"]
 """Available GENCODE versions."""
 
+REFSEQ_RELEASES = ["2026-03-10"]
+"""Available RefSeq protein FASTA releases."""
+
 ########################################################################################
 # Test gene intervals
 ########################################################################################
@@ -200,6 +203,7 @@ SCORE_FIELDS = {
     "phylop": [PHYLOP_SCORE_FIELD],
     "dbnsfp4_variant": [PRIMATEAI_SCORE_FIELD, MCAP_SCORE_FIELD],
     "dbnsfp4_transcript": [MVP_SCORE_FIELD, GMVP_SCORE_FIELD],
+    "gmvp": [GMVP_SCORE_FIELD],
 }
 """The score fields in each score resource."""
 
@@ -233,6 +237,7 @@ SCORE_KEY_GROUPS = {
     # dbNSFP 4.4a uses GENCODE v29 / Ensembl 94 for Ensembl_transcriptid.
     "dbnsfp4_variant": "variant",
     "dbnsfp4_transcript": "variant_transcript",
+    "gmvp": "aa_substitution_transcript",
 }
 """The key group for each score resource."""
 
@@ -283,5 +288,6 @@ HIGHER_IS_LESS_DELETERIOUS = {
         MVP_SCORE_FIELD: False,
         GMVP_SCORE_FIELD: False,
     },
+    "gmvp": {GMVP_SCORE_FIELD: False},
 }
 """Whether higher scores are less deleterious for each score."""

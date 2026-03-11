@@ -19,6 +19,12 @@ GENCODE_LINKER_BASE = "gs://gnomad-julia/genetics_gym/linkers"
 GENCODE_INTERMEDIATE_BASE = f"{GENCODE_LINKER_BASE}/intermediate"
 """Base GCS path for intermediate GENCODE HTs."""
 
+REFSEQ_INPUT_BASE = "gs://gnomad-julia/genetics_gym/resources/refseq"
+"""Base GCS path for RefSeq protein FASTA files."""
+
+REFSEQ_LINKER_BASE = f"{GENCODE_LINKER_BASE}/refseq"
+"""Base GCS path for RefSeq linker output HTs."""
+
 ########################################################################################
 # Missense score resource paths
 ########################################################################################
@@ -88,6 +94,11 @@ DBNSFP_HT_PATH = (
     "gs://gnomad-julia/genetics_gym/resources/raw_vsm/dbNSFP4/dbNSFP_combined.ht"
 )
 """GCS path for dbNSFP 4.4a combined Hail Table (all chromosomes)."""
+
+GMVP_PATH = (
+    "gs://gnomad-julia/genetics_gym/resources/raw_vsm/gMVP/gMVP.2021-02-28.csv.gz"
+)
+"""GCS path for gMVP pre-computed scores (hg38, regular gzip)."""
 
 
 ########################################################################################

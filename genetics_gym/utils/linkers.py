@@ -172,6 +172,46 @@ def convert_fasta_to_table(
     return ht
 
 
+def convert_refseq_fasta_to_table(
+    fasta_path: str, min_partitions: int = 100
+) -> hl.Table:
+    """
+    Convert RefSeq protein FASTA files to a Hail Table.
+
+    Parses FASTA files with headers in the format::
+
+        >NP_001355183.1 killer cell immunoglobulin-like receptor ... [Homo sapiens]
+
+    Returns a Hail Table keyed by ``np_id`` with fields ``description`` and
+    ``sequence``.
+
+    :param fasta_path: Glob pattern matching RefSeq protein FASTA files.
+    :param min_partitions: Minimum number of partitions for the output table.
+    :return: Hail Table with ``np_id``, ``description``, and ``sequence`` fields.
+    """
+    spark = hl.utils.java.Env.spark_session()
+    df = spark.read.format("text").load(fasta_path, wholetext=True)
+    from pyspark.sql.functions import explode, split
+
+    df = df.select(explode(split(df["value"], ">")).alias("entry"))
+
+    ht = hl.Table.from_spark(df)
+    ht = ht.filter(ht.entry != "")
+
+    split_expr = ht.entry.split("\n")
+    header = split_expr[0]
+    ht = ht.select(
+        np_id=header.split(" ")[0],
+        description=header.split(" ", 2)[1],
+        sequence=hl.str("").join(split_expr[1:]).upper(),
+    )
+
+    ht = ht.key_by("np_id")
+    ht = ht.repartition(min_partitions)
+
+    return ht
+
+
 def convert_gencode_transcripts_fasta_to_table(fasta_file: str) -> hl.Table:
     """
     Convert GENCODE transcripts FASTA file to a Hail Table.

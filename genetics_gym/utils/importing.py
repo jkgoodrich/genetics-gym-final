@@ -33,6 +33,7 @@ from genetics_gym.resources.paths import (
     CPT_PATH,
     DBNSFP_HT_PATH,
     ESM1B_PATH,
+    GMVP_PATH,
     GPN_MSA_PATH,
     MISFIT_PATH,
     POPEVE_PATH,
@@ -283,6 +284,12 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "path": DBNSFP_HT_PATH,
             "import_func": hl.read_table,
             "parse_func": parse_dbnsfp4_transcript,
+        },
+        "gmvp": {
+            "path": GMVP_PATH,
+            "import_args": {"force": True},
+            "parse_func": parse_gmvp,
+            "repartition_partitions": 1000,
         },
     }
 
@@ -1209,4 +1216,38 @@ def parse_dbnsfp4_transcript(ht: hl.Table) -> hl.Table:
             ),
         },
     )
+    return ht
+
+
+def parse_gmvp(ht: hl.Table) -> hl.Table:
+    """Parse gMVP scores from the raw pre-computed file.
+
+    The raw file has hg38 coordinates (``chrom`` without "chr" prefix),
+    Ensembl transcript IDs, and amino acid substitution information.
+
+    Output schema when run through ``import_score`` with
+    ``get_scores_config()["gmvp"]``::
+
+        Row fields:
+            'enst': str
+            'aa_pos': int32
+            'aa_ref': str
+            'aa_alt': str
+            'gmvp_score': float64
+
+        Key: ['enst', 'aa_pos', 'aa_ref', 'aa_alt']
+
+    :param ht: Raw gMVP table from ``hl.import_table``.
+    :return: Table keyed by transcript + amino acid substitution.
+    """
+    ht = ht.annotate(
+        **{
+            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.transcript_id,
+            AA_POS_FIELD: ht.protein_position,
+            AA_REF_FIELD: ht.ref_aa,
+            AA_ALT_FIELD: ht.alt_aa,
+            GMVP_SCORE_FIELD: ht.gMVP,
+        },
+    )
+    ht = ht.filter(hl.is_defined(ht[GMVP_SCORE_FIELD]))
     return ht
