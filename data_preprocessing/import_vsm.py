@@ -17,17 +17,20 @@ from genetics_gym.resources.paths import (
     TMP_DIR,
     VSM_VALIDATION_PATH,
 )
-from genetics_gym.resources.resources import get_uniprot_mapping
+from genetics_gym.resources.resources import get_gencode_resource, get_uniprot_mapping
 from genetics_gym.utils.importing import (
     get_af_db_v2_uniprot_ids,
     get_scores_config,
     import_score,
 )
 from genetics_gym.utils.mapping import (
+    map_am_isoforms,
     map_bare_uniprot,
     map_cpt,
     map_esm1b,
     map_misfit,
+    map_pai3d,
+    map_popeve,
     map_proteinmpnn,
     map_rasp,
 )
@@ -48,9 +51,12 @@ logger.setLevel(logging.INFO)
 MAPPERS = {
     "esm1b": (map_esm1b, "ESM1B"),
     "misfit": (map_misfit, "MisFit"),
+    "popeve": (map_popeve, "popEVE"),
     "rasp": (map_rasp, "RaSP"),
     "cpt": (map_cpt, "CPT"),
     "proteinmpnn": (map_proteinmpnn, "ProteinMPNN"),
+    "pai3d": (map_pai3d, "PrimateAI-3D"),
+    "am_isos": (map_am_isoforms, "AlphaMissense isoforms"),
     "am_canonical": (map_bare_uniprot, "AlphaMissense canonical"),
 }
 """Registry of mapping functions: {resource: (map_func, label)}."""
@@ -123,6 +129,13 @@ def main(args):
             if r in ("rasp", "proteinmpnn"):
                 fallback_uniprot_ht = get_uniprot_mapping("2021_03", None).ht()
                 ht = map_func(ht, uniprot_ht, fallback_uniprot_ht)
+            elif r in ("popeve", "am_isos"):
+                fallback_uniprot_ht = get_uniprot_mapping("2025_10", None).ht()
+                ht = map_func(ht, uniprot_ht, fallback_uniprot_ht)
+            elif r == "pai3d":
+                translations_ht = get_gencode_resource("v35", "translations").ht()
+                fallback_uniprot_ht = get_uniprot_mapping("2025_10", None).ht()
+                ht = map_func(ht, translations_ht, uniprot_ht, fallback_uniprot_ht)
             elif r == "cpt":
                 fallback_uniprot_ht = get_uniprot_mapping("2022_02", None).ht()
                 ht = map_func(ht, uniprot_ht, fallback_uniprot_ht)

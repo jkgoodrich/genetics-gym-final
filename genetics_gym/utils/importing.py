@@ -750,9 +750,10 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
     .. note::
 
         Multiple genomic SNVs can encode the same amino acid change (e.g., two
-        different single-nucleotide changes in the same codon). Scores are
-        identical across genomic duplicates (PAI3D models protein-level
-        effects), so these are deduplicated with ``distinct()``.
+        different single-nucleotide changes in the same codon). Of 63.3M unique
+        AA substitutions, 903 have minor score differences across genomic
+        duplicates (~0.001, due to trinucleotide context features in the model).
+        Deduplicated by taking the max score per AA substitution.
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the PAI3D score, keyed by ``[enst, aa_pos, aa_ref, aa_alt]``.
@@ -769,12 +770,14 @@ def parse_pai3d(ht: hl.Table) -> hl.Table:
     )
 
     # Deduplicate: multiple genomic SNVs can encode the same AA change.
-    # Scores are identical across genomic duplicates (PAI3D models protein-level
-    # effects), so distinct is sufficient.
-    ht = ht.key_by(
+    # 903 of 63.3M AA subs have minor score diffs (~0.001) due to
+    # trinucleotide context features. Take max to be conservative.
+    ht = ht.group_by(
         ENSEMBL_TRANSCRIPT_ID_FIELD, AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD
+    ).aggregate(
+        score_PAI3D=hl.agg.max(ht.score_PAI3D),
+        percentile_PAI3D=hl.agg.max(ht.percentile_PAI3D),
     )
-    ht = ht.distinct()
     return ht
 
 
@@ -1237,17 +1240,33 @@ def parse_gmvp(ht: hl.Table) -> hl.Table:
 
         Key: ['enst', 'aa_pos', 'aa_ref', 'aa_alt']
 
+    .. note::
+
+        Multiple genomic variants can encode the same amino acid change
+        (synonymous codon positions). Confirmed that all duplicate
+        (enst, aa_pos, aa_ref, aa_alt) tuples have identical gMVP scores
+        (65M unique AA subs from 72.6M raw rows, 0 score conflicts).
+        Deduplicated with ``distinct()`` after keying at the AA level.
+
     :param ht: Raw gMVP table from ``hl.import_table``.
     :return: Table keyed by transcript + amino acid substitution.
     """
     ht = ht.annotate(
         **{
             ENSEMBL_TRANSCRIPT_ID_FIELD: ht.transcript_id,
-            AA_POS_FIELD: ht.protein_position,
+            AA_POS_FIELD: hl.int(ht.protein_position),
             AA_REF_FIELD: ht.ref_aa,
             AA_ALT_FIELD: ht.alt_aa,
-            GMVP_SCORE_FIELD: ht.gMVP,
+            GMVP_SCORE_FIELD: hl.float(ht.gMVP),
         },
     )
     ht = ht.filter(hl.is_defined(ht[GMVP_SCORE_FIELD]))
+
+    # Deduplicate: multiple genomic variants can encode the same AA change.
+    # Scores are identical across genomic duplicates (confirmed: 0 conflicts
+    # across 65M unique AA substitutions), so distinct is sufficient.
+    ht = ht.key_by(
+        ENSEMBL_TRANSCRIPT_ID_FIELD, AA_POS_FIELD, AA_REF_FIELD, AA_ALT_FIELD
+    )
+    ht = ht.distinct()
     return ht

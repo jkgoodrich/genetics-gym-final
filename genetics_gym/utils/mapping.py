@@ -6,6 +6,8 @@ import hail as hl
 
 from genetics_gym.resources.constants import (
     AA_POS_FIELD,
+    AA_REF_FIELD,
+    ENSEMBL_TRANSCRIPT_ID_FIELD,
     UNIPROT_ENTRY_FIELD,
     UNIPROT_ID_FIELD,
     UNIPROT_ISOFORM_FIELD,
@@ -600,5 +602,443 @@ def map_cpt(
     # entry_name_source first to avoid collision with the protein-level version.
     ht = ht.drop("entry_name_source")
     ht = ht.annotate(**protein_ht[ht[UNIPROT_ID_FIELD]])
+
+    return ht
+
+
+# NP accessions with known aa_ref errors at position 1 (L instead of M).
+# Verified against RefSeq protein FASTA (2026-03-10): all three have M at
+# position 1, but popEVE data has L. The actual RefSeq sequences match
+# UniProt in all releases tested.
+_POPEVE_POSITION1_FIX_NPS = hl.literal(
+    {"NP_001091974.1", "NP_001230115.1", "NP_951038.1"}
+)
+
+
+def map_popeve(
+    ht: hl.Table,
+    uniprot_ht: hl.Table,
+    fallback_uniprot_ht: hl.Table,
+    primary_release: str = "2021_02",
+    fallback_release: str = "2025_10",
+) -> hl.Table:
+    """
+    Map popEVE RefSeq NP accessions to UniProt IDs via sequence matching.
+
+    popEVE uses RefSeq NP accessions as protein identifiers, not UniProt IDs.
+    This function reconstructs protein sequences from per-position ``aa_ref``
+    values, then matches them against UniProt release sequences to resolve
+    NP → UniProt ID mappings.
+
+    Three NP accessions (NP_001091974.1, NP_001230115.1, NP_951038.1) have a
+    known data error where ``aa_ref`` at position 1 is ``L`` instead of ``M``
+    (verified against RefSeq FASTA). These are corrected before sequence
+    matching and flagged with ``aa_ref_corrected=True``.
+
+    UniProt 2021_02 is the primary release (matches the AlphaFold DB v2
+    proteome used by popEVE's structure-based scoring). 2025_10 is the
+    fallback, recovering ~264 additional NPs whose sequences entered UniProt
+    after the 2021_02 release. Together, these two releases cover every NP
+    that matches any of our five tested releases (2021_02 through 2025_10).
+    The ~286 remaining unmatched NPs are genuine RefSeq-only isoforms (283),
+    retired NP accessions (4), or were recovered by the L→M correction (3).
+
+    Adds the following per-NP fields:
+
+    - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
+    - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
+    - ``uniprot_version_matched``: which UniProt release matched (primary or
+      fallback label), or missing if neither
+    - ``aa_ref_corrected``: True if ``aa_ref`` at position 1 was corrected
+      from L to M for this NP (only at position 1 rows)
+    - ``no_uniprot_match``: True if the NP's sequence could not be matched
+      to any UniProt entry in either release
+
+    Output schema::
+
+        Row fields:
+            'NP': str
+            'aa_pos': int32
+            'aa_ref': str
+            'aa_alt': str
+            'popEVE': float64
+            'EVE': float64
+            'ESM_1v': float64
+            'popped_EVE': float64
+            'popped_ESM_1v': float64
+            'uniprot_id': str
+            'uniprot_isoform': str
+            'uniprot_version_matched': str
+            'aa_ref_corrected': bool
+            'no_uniprot_match': bool
+
+        Key: ['NP', 'aa_pos', 'aa_ref', 'aa_alt']
+
+    :param ht: Imported popEVE HT keyed by ``[NP, aa_pos, aa_ref, aa_alt]``.
+    :param uniprot_ht: Primary UniProt HT (e.g. 2021_02 union, unkeyed).
+    :param fallback_uniprot_ht: Fallback UniProt HT (e.g. 2025_10 union).
+    :param primary_release: Label for the primary UniProt release.
+    :param fallback_release: Label for the fallback UniProt release.
+    :return: Mapped HT with UniProt annotations.
+    """
+    # Fix known L→M errors at position 1 for 3 NPs.
+    is_corrected = (
+        _POPEVE_POSITION1_FIX_NPS.contains(ht.NP)
+        & (ht[AA_POS_FIELD] == 1)
+        & (ht[AA_REF_FIELD] == "L")
+    )
+    ht = ht.annotate(aa_ref_corrected=is_corrected)
+    # Re-key after correcting aa_ref: unkey, fix, re-key.
+    ht = ht.key_by()
+    ht = ht.annotate(
+        **{AA_REF_FIELD: hl.if_else(ht.aa_ref_corrected, "M", ht[AA_REF_FIELD])}
+    )
+    ht = ht.key_by("NP", AA_POS_FIELD, AA_REF_FIELD, "aa_alt")
+
+    # Reconstruct protein sequences per NP from aa_ref values.
+    pos_ht = ht.group_by("NP", AA_POS_FIELD).aggregate(
+        aa_ref=hl.agg.take(ht[AA_REF_FIELD], 1)[0]
+    )
+    seq_ht = pos_ht.group_by("NP").aggregate(
+        pairs=hl.agg.collect(hl.struct(pos=pos_ht[AA_POS_FIELD], ref=pos_ht.aa_ref))
+    )
+    seq_ht = seq_ht.annotate(
+        reconstructed_sequence=hl.str("").join(
+            hl.sorted(seq_ht.pairs, key=lambda x: x.pos).map(lambda x: x.ref)
+        ),
+    ).drop("pairs")
+    seq_ht = seq_ht.key_by("NP").cache()
+
+    # Match reconstructed sequences against UniProt releases.
+    primary_by_seq = uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+    fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+
+    primary_match = primary_by_seq[seq_ht.reconstructed_sequence]
+    fallback_match = fallback_by_seq[seq_ht.reconstructed_sequence]
+
+    np_ht = seq_ht.select(
+        **{
+            UNIPROT_ID_FIELD: hl.coalesce(
+                primary_match.uniprot_id, fallback_match.uniprot_id
+            ),
+            UNIPROT_ISOFORM_FIELD: hl.coalesce(
+                primary_match.uniprot_isoform_id,
+                fallback_match.uniprot_isoform_id,
+            ),
+        },
+        uniprot_version_matched=(
+            hl.case()
+            .when(hl.is_defined(primary_match.uniprot_id), primary_release)
+            .when(hl.is_defined(fallback_match.uniprot_id), fallback_release)
+            .or_missing()
+        ),
+        no_uniprot_match=(
+            hl.is_missing(primary_match.uniprot_id)
+            & hl.is_missing(fallback_match.uniprot_id)
+        ),
+    ).cache()
+
+    # Log mapping summary.
+    counts = np_ht.aggregate(
+        hl.struct(
+            total=hl.agg.count(),
+            primary=hl.agg.count_where(
+                np_ht.uniprot_version_matched == primary_release
+            ),
+            fallback=hl.agg.count_where(
+                np_ht.uniprot_version_matched == fallback_release
+            ),
+            unmatched=hl.agg.count_where(np_ht.no_uniprot_match),
+        )
+    )
+    logger.info(
+        f"popEVE sequence matching:\n"
+        f"  Total NPs:           {counts.total}\n"
+        f"  Matched {primary_release}:   {counts.primary}\n"
+        f"  Matched {fallback_release}:   {counts.fallback}\n"
+        f"  Unmatched:           {counts.unmatched}"
+    )
+
+    # Annotate the row-level HT with per-NP fields.
+    ht = ht.annotate(**np_ht[ht.NP])
+
+    return ht
+
+
+def map_pai3d(
+    ht: hl.Table,
+    translations_ht: hl.Table,
+    uniprot_ht: hl.Table,
+    fallback_uniprot_ht: hl.Table,
+    primary_release: str = "2021_02",
+    fallback_release: str = "2025_10",
+) -> hl.Table:
+    """
+    Map PrimateAI-3D ENST IDs to UniProt IDs via GENCODE v35 translation sequences.
+
+    PrimateAI-3D is keyed by Ensembl transcript ID (ENST) and does not include
+    UniProt identifiers. This function resolves ENSTs to UniProt IDs by looking
+    up each transcript's full protein sequence from the GENCODE v35 translations
+    HT and matching it against UniProt release sequences.
+
+    GENCODE v35 translations are used (rather than reconstructing sequences from
+    scored positions) because PrimateAI-3D does not score position 1 (the start
+    methionine) for most transcripts, making reconstructed sequences incomplete.
+
+    UniProt 2021_02 is the primary release (matches the AlphaFold DB v1 proteome
+    used for PrimateAI-3D's 3D-CNN input structures). 2025_10 is the fallback,
+    recovering ~181 additional ENSTs. Together, these two releases cover every
+    ENST that matches any of our five tested releases. The ~25 remaining
+    unmatched ENSTs (in GENCODE v35) have no UniProt equivalent in any release.
+    An additional ~104 PAI3D ENSTs are absent from GENCODE v35 entirely.
+
+    Adds the following per-ENST fields:
+
+    - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
+    - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
+    - ``uniprot_version_matched``: which UniProt release matched (primary or
+      fallback label), or missing if neither
+    - ``no_uniprot_match``: True if the ENST's translation sequence could not
+      be matched to any UniProt entry in either release (includes ENSTs not
+      found in GENCODE v35 translations)
+
+    Output schema::
+
+        Row fields:
+            'enst': str
+            'aa_pos': int32
+            'aa_ref': str
+            'aa_alt': str
+            'score_PAI3D': float64
+            'percentile_PAI3D': float64
+            'uniprot_id': str
+            'uniprot_isoform': str
+            'uniprot_version_matched': str
+            'no_uniprot_match': bool
+
+        Key: ['enst', 'aa_pos', 'aa_ref', 'aa_alt']
+
+    :param ht: Imported PrimateAI-3D HT keyed by ``[enst, aa_pos, aa_ref, aa_alt]``.
+    :param translations_ht: GENCODE v35 translations HT with ``enst`` key and
+        ``sequence`` field.
+    :param uniprot_ht: Primary UniProt HT (e.g. 2021_02 union, unkeyed).
+    :param fallback_uniprot_ht: Fallback UniProt HT (e.g. 2025_10 union).
+    :param primary_release: Label for the primary UniProt release.
+    :param fallback_release: Label for the fallback UniProt release.
+    :return: Mapped HT with UniProt annotations.
+    """
+    # Filter translations to PAI3D ENSTs.
+    pai3d_ensts = ht.group_by("enst").aggregate()
+    tl = translations_ht.filter(hl.is_defined(pai3d_ensts[translations_ht.enst]))
+    tl = tl.key_by("enst").select("sequence").cache()
+
+    n_pai3d = pai3d_ensts.count()
+    n_in_translations = tl.count()
+    logger.info(
+        f"PrimateAI-3D ENSTs: {n_pai3d}, "
+        f"found in GENCODE v35 translations: {n_in_translations}, "
+        f"not found: {n_pai3d - n_in_translations}"
+    )
+
+    # Match translation sequences against UniProt releases.
+    primary_by_seq = uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+    fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+
+    primary_match = primary_by_seq[tl.sequence]
+    fallback_match = fallback_by_seq[tl.sequence]
+
+    enst_ht = tl.select(
+        **{
+            UNIPROT_ID_FIELD: hl.coalesce(
+                primary_match.uniprot_id, fallback_match.uniprot_id
+            ),
+            UNIPROT_ISOFORM_FIELD: hl.coalesce(
+                primary_match.uniprot_isoform_id,
+                fallback_match.uniprot_isoform_id,
+            ),
+        },
+        uniprot_version_matched=(
+            hl.case()
+            .when(hl.is_defined(primary_match.uniprot_id), primary_release)
+            .when(hl.is_defined(fallback_match.uniprot_id), fallback_release)
+            .or_missing()
+        ),
+        no_uniprot_match=(
+            hl.is_missing(primary_match.uniprot_id)
+            & hl.is_missing(fallback_match.uniprot_id)
+        ),
+    ).cache()
+
+    # Log mapping summary.
+    counts = enst_ht.aggregate(
+        hl.struct(
+            total=hl.agg.count(),
+            primary=hl.agg.count_where(
+                enst_ht.uniprot_version_matched == primary_release
+            ),
+            fallback=hl.agg.count_where(
+                enst_ht.uniprot_version_matched == fallback_release
+            ),
+            unmatched=hl.agg.count_where(enst_ht.no_uniprot_match),
+        )
+    )
+    logger.info(
+        f"PrimateAI-3D sequence matching (GENCODE v35 translations):\n"
+        f"  Total ENSTs in translations: {counts.total}\n"
+        f"  Matched {primary_release}:         {counts.primary}\n"
+        f"  Matched {fallback_release}:         {counts.fallback}\n"
+        f"  Unmatched:                   {counts.unmatched}"
+    )
+
+    # Annotate the row-level HT with per-ENST fields.
+    # ENSTs not in translations_ht will get missing for all fields;
+    # coalesce no_uniprot_match to True for those.
+    ht = ht.annotate(
+        **{
+            UNIPROT_ID_FIELD: enst_ht[ht.enst][UNIPROT_ID_FIELD],
+            UNIPROT_ISOFORM_FIELD: enst_ht[ht.enst][UNIPROT_ISOFORM_FIELD],
+        },
+        uniprot_version_matched=enst_ht[ht.enst].uniprot_version_matched,
+        no_uniprot_match=hl.coalesce(enst_ht[ht.enst].no_uniprot_match, True),
+    )
+
+    return ht
+
+
+def map_am_isoforms(
+    ht: hl.Table,
+    uniprot_ht: hl.Table,
+    fallback_uniprot_ht: hl.Table,
+    primary_release: str = "2021_02",
+    fallback_release: str = "2025_10",
+) -> hl.Table:
+    """
+    Map AlphaMissense isoform ENSTs to UniProt IDs via sequence reconstruction.
+
+    AlphaMissense isoforms is keyed by ENST (GENCODE v32) and does not include
+    UniProt identifiers. This function reconstructs protein sequences from
+    per-position ``aa_ref`` values per transcript, then matches against UniProt
+    release sequences to resolve ENST → UniProt ID mappings.
+
+    Unlike PrimateAI-3D, AlphaMissense isoforms scores position 1 (start
+    methionine), so sequence reconstruction produces complete sequences and
+    gives a high match rate (~98.3% against 2021_02 alone).
+
+    UniProt 2021_02 is the primary release (confirmed by the Zenodo data release
+    metadata). 2025_10 is the fallback for additional coverage.
+
+    Adds the following per-ENST fields:
+
+    - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
+    - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
+    - ``uniprot_version_matched``: which UniProt release matched (primary or
+      fallback label), or missing if neither
+    - ``no_uniprot_match``: True if the ENST's reconstructed sequence could not
+      be matched to any UniProt entry in either release
+
+    Output schema::
+
+        Row fields:
+            'enst': str
+            'aa_pos': int32
+            'aa_ref': str
+            'aa_alt': str
+            'AM_score': float64
+            'enst_orig': str
+            'uniprot_id': str
+            'uniprot_isoform': str
+            'uniprot_version_matched': str
+            'no_uniprot_match': bool
+
+        Key: ['enst', 'aa_pos', 'aa_ref', 'aa_alt']
+
+    :param ht: Imported AM isoforms HT keyed by
+        ``[enst, aa_pos, aa_ref, aa_alt]``.
+    :param uniprot_ht: Primary UniProt HT (e.g. 2021_02 union, unkeyed).
+    :param fallback_uniprot_ht: Fallback UniProt HT (e.g. 2025_10 union).
+    :param primary_release: Label for the primary UniProt release.
+    :param fallback_release: Label for the fallback UniProt release.
+    :return: Mapped HT with UniProt annotations.
+    """
+    enst = ENSEMBL_TRANSCRIPT_ID_FIELD
+
+    # Reconstruct protein sequences per ENST from aa_ref values.
+    pos_ht = ht.group_by(enst, AA_POS_FIELD).aggregate(
+        aa_ref=hl.agg.take(ht[AA_REF_FIELD], 1)[0]
+    )
+    seq_ht = pos_ht.group_by(enst).aggregate(
+        pairs=hl.agg.collect(hl.struct(pos=pos_ht[AA_POS_FIELD], ref=pos_ht.aa_ref))
+    )
+    seq_ht = seq_ht.annotate(
+        reconstructed_sequence=hl.str("").join(
+            hl.sorted(seq_ht.pairs, key=lambda x: x.pos).map(lambda x: x.ref)
+        ),
+    ).drop("pairs")
+    seq_ht = seq_ht.key_by(enst).cache()
+
+    # Match reconstructed sequences against UniProt releases.
+    primary_by_seq = uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+    fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+
+    primary_match = primary_by_seq[seq_ht.reconstructed_sequence]
+    fallback_match = fallback_by_seq[seq_ht.reconstructed_sequence]
+
+    enst_ht = seq_ht.select(
+        **{
+            UNIPROT_ID_FIELD: hl.coalesce(
+                primary_match.uniprot_id, fallback_match.uniprot_id
+            ),
+            UNIPROT_ISOFORM_FIELD: hl.coalesce(
+                primary_match.uniprot_isoform_id,
+                fallback_match.uniprot_isoform_id,
+            ),
+        },
+        uniprot_version_matched=(
+            hl.case()
+            .when(hl.is_defined(primary_match.uniprot_id), primary_release)
+            .when(hl.is_defined(fallback_match.uniprot_id), fallback_release)
+            .or_missing()
+        ),
+        no_uniprot_match=(
+            hl.is_missing(primary_match.uniprot_id)
+            & hl.is_missing(fallback_match.uniprot_id)
+        ),
+    ).cache()
+
+    # Log mapping summary.
+    counts = enst_ht.aggregate(
+        hl.struct(
+            total=hl.agg.count(),
+            primary=hl.agg.count_where(
+                enst_ht.uniprot_version_matched == primary_release
+            ),
+            fallback=hl.agg.count_where(
+                enst_ht.uniprot_version_matched == fallback_release
+            ),
+            unmatched=hl.agg.count_where(enst_ht.no_uniprot_match),
+        )
+    )
+    logger.info(
+        f"AM isoforms sequence matching:\n"
+        f"  Total ENSTs:         {counts.total}\n"
+        f"  Matched {primary_release}:   {counts.primary}\n"
+        f"  Matched {fallback_release}:   {counts.fallback}\n"
+        f"  Unmatched:           {counts.unmatched}"
+    )
+
+    # Annotate the row-level HT with per-ENST fields.
+    ht = ht.annotate(**enst_ht[ht[enst]])
 
     return ht

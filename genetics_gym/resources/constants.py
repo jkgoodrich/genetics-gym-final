@@ -247,6 +247,8 @@ SCORE_UNIPROT_VERSIONS = {
     "rasp": {"release": "2021_02", "db": None},
     "cpt": {"release": "2021_02", "db": None},
     "proteinmpnn": {"release": "2021_02", "db": None},
+    "popeve": {"release": "2021_02", "db": None},
+    "pai3d": {"release": "2021_02", "db": None},
     "am_canonical": {"release": "2021_02", "db": None},
     "am_isos": {"release": "2021_02", "db": None},
 }
