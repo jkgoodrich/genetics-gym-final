@@ -28,6 +28,7 @@ from genetics_gym.utils.mapping import (
     map_bare_uniprot,
     map_cpt,
     map_esm1b,
+    map_gmvp,
     map_misfit,
     map_pai3d,
     map_popeve,
@@ -58,6 +59,7 @@ MAPPERS = {
     "pai3d": (map_pai3d, "PrimateAI-3D"),
     "am_isos": (map_am_isoforms, "AlphaMissense isoforms"),
     "am_canonical": (map_bare_uniprot, "AlphaMissense canonical"),
+    "gmvp": (map_gmvp, "gMVP"),
 }
 """Registry of mapping functions: {resource: (map_func, label)}."""
 
@@ -129,7 +131,7 @@ def main(args):
             if r in ("rasp", "proteinmpnn"):
                 fallback_uniprot_ht = get_uniprot_mapping("2021_03", None).ht()
                 ht = map_func(ht, uniprot_ht, fallback_uniprot_ht)
-            elif r in ("popeve", "am_isos"):
+            elif r in ("popeve", "am_isos", "gmvp"):
                 fallback_uniprot_ht = get_uniprot_mapping("2025_10", None).ht()
                 ht = map_func(ht, uniprot_ht, fallback_uniprot_ht)
             elif r == "pai3d":

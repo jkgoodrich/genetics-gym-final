@@ -229,7 +229,7 @@ SCORE_KEY_GROUPS = {
     "am_canonical": "aa_substitution_uniprot",
     "pai3d": "aa_substitution_transcript",
     "polyphen": "variant_transcript",
-    "revel": "variant_transcript",
+    "revel": "variant_aa",
     "cadd": "variant",
     "gpn_msa": "variant",
     "sift": "variant_transcript",
@@ -251,6 +251,7 @@ SCORE_UNIPROT_VERSIONS = {
     "pai3d": {"release": "2021_02", "db": None},
     "am_canonical": {"release": "2021_02", "db": None},
     "am_isos": {"release": "2021_02", "db": None},
+    "gmvp": {"release": "2021_02", "db": None},
 }
 """UniProt release and database(s) used by each score."""
 

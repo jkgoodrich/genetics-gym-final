@@ -77,15 +77,14 @@ PHYLOP_HT_PATH = (
 PRIMATEAI3D_PATH = "gs://gnomad-julia/genetics_gym/resources/PrimateAI-3D.hg38.txt.gz"
 """GCS path for PrimateAI-3D scores."""
 
-AF2_UNIPROT_MAPPING_HT_PATH = (
-    "gs://genetics-gym-not-public/Emily/af2db_uniprot_final.ht"
-)
-"""AlphaFold2 UniProt isoform mapping TableResource."""
+AF2_INPUT_BASE = "gs://gnomad-julia/genetics_gym/resources/alphafold2"
+"""Base GCS path for AlphaFold DB input FASTA files."""
 
-AF_DB_V2_UNIPROT_IDS_PATH = (
-    "gs://gnomad-julia/genetics_gym/resources/unused/all_af_v2_uniprot.txt"
-)
-"""AlphaFold DB v2 UniProt accession list (one ID per line, no header)."""
+AF2_SEQUENCES_HT_PATH = f"{GENCODE_LINKER_BASE}/alphafold2_sequences.ht"
+"""Output path for the combined AlphaFold2 sequences Hail Table."""
+
+AF_DB_V2_UNIPROT_IDS_PATH = f"{AF2_INPUT_BASE}/accession_ids.csv"
+"""GCS path for AlphaFold DB v2 UniProt accession IDs."""
 
 CADD_PATH = "gs://genetics-gym-not-public/Trisha/whole_genome_SNVs.tsv.gz"
 """GCS path for CADD whole-genome SNV scores."""

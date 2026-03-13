@@ -913,6 +913,131 @@ def map_pai3d(
     return ht
 
 
+def map_gmvp(
+    ht: hl.Table,
+    uniprot_ht: hl.Table,
+    fallback_uniprot_ht: hl.Table,
+    primary_release: str = "2021_02",
+    fallback_release: str = "2025_10",
+) -> hl.Table:
+    """
+    Map gMVP ENST IDs to UniProt IDs via sequence reconstruction.
+
+    gMVP is keyed by Ensembl transcript ID (ENST) and does not include
+    UniProt identifiers. This function reconstructs protein sequences from
+    per-position ``aa_ref`` values per transcript, then matches against UniProt
+    release sequences to resolve ENST → UniProt ID mappings.
+
+    gMVP scores all 20 amino acids at every position (including position 1),
+    so sequence reconstruction produces complete sequences.
+
+    Adds the following per-ENST fields:
+
+    - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
+    - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
+    - ``uniprot_version_matched``: which UniProt release matched (primary or
+      fallback label), or missing if neither
+    - ``no_uniprot_match``: True if the ENST's reconstructed sequence could not
+      be matched to any UniProt entry in either release
+
+    Output schema::
+
+        Row fields:
+            'enst': str
+            'aa_pos': int32
+            'aa_ref': str
+            'aa_alt': str
+            'gmvp_score': float64
+            'uniprot_id': str
+            'uniprot_isoform': str
+            'uniprot_version_matched': str
+            'no_uniprot_match': bool
+
+        Key: ['enst', 'aa_pos', 'aa_ref', 'aa_alt']
+
+    :param ht: Imported gMVP HT keyed by ``[enst, aa_pos, aa_ref, aa_alt]``.
+    :param uniprot_ht: Primary UniProt HT (e.g. 2021_02 union, unkeyed).
+    :param fallback_uniprot_ht: Fallback UniProt HT (e.g. 2025_10 union).
+    :param primary_release: Label for the primary UniProt release.
+    :param fallback_release: Label for the fallback UniProt release.
+    :return: Mapped HT with UniProt annotations.
+    """
+    enst = ENSEMBL_TRANSCRIPT_ID_FIELD
+
+    # Reconstruct protein sequences per ENST from aa_ref values.
+    pos_ht = ht.group_by(enst, AA_POS_FIELD).aggregate(
+        aa_ref=hl.agg.take(ht[AA_REF_FIELD], 1)[0]
+    )
+    seq_ht = pos_ht.group_by(enst).aggregate(
+        pairs=hl.agg.collect(hl.struct(pos=pos_ht[AA_POS_FIELD], ref=pos_ht.aa_ref))
+    )
+    seq_ht = seq_ht.annotate(
+        reconstructed_sequence=hl.str("").join(
+            hl.sorted(seq_ht.pairs, key=lambda x: x.pos).map(lambda x: x.ref)
+        ),
+    ).drop("pairs")
+    seq_ht = seq_ht.key_by(enst).cache()
+
+    # Match reconstructed sequences against UniProt releases.
+    primary_by_seq = uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+    fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
+        "uniprot_id", "uniprot_isoform_id"
+    )
+
+    primary_match = primary_by_seq[seq_ht.reconstructed_sequence]
+    fallback_match = fallback_by_seq[seq_ht.reconstructed_sequence]
+
+    enst_ht = seq_ht.select(
+        **{
+            UNIPROT_ID_FIELD: hl.coalesce(
+                primary_match.uniprot_id, fallback_match.uniprot_id
+            ),
+            UNIPROT_ISOFORM_FIELD: hl.coalesce(
+                primary_match.uniprot_isoform_id,
+                fallback_match.uniprot_isoform_id,
+            ),
+        },
+        uniprot_version_matched=(
+            hl.case()
+            .when(hl.is_defined(primary_match.uniprot_id), primary_release)
+            .when(hl.is_defined(fallback_match.uniprot_id), fallback_release)
+            .or_missing()
+        ),
+        no_uniprot_match=(
+            hl.is_missing(primary_match.uniprot_id)
+            & hl.is_missing(fallback_match.uniprot_id)
+        ),
+    ).cache()
+
+    # Log mapping summary.
+    counts = enst_ht.aggregate(
+        hl.struct(
+            total=hl.agg.count(),
+            primary=hl.agg.count_where(
+                enst_ht.uniprot_version_matched == primary_release
+            ),
+            fallback=hl.agg.count_where(
+                enst_ht.uniprot_version_matched == fallback_release
+            ),
+            unmatched=hl.agg.count_where(enst_ht.no_uniprot_match),
+        )
+    )
+    logger.info(
+        f"gMVP sequence matching:\n"
+        f"  Total ENSTs:         {counts.total}\n"
+        f"  Matched {primary_release}:   {counts.primary}\n"
+        f"  Matched {fallback_release}:   {counts.fallback}\n"
+        f"  Unmatched:           {counts.unmatched}"
+    )
+
+    # Annotate the row-level HT with per-ENST fields.
+    ht = ht.annotate(**enst_ht[ht[enst]])
+
+    return ht
+
+
 def map_am_isoforms(
     ht: hl.Table,
     uniprot_ht: hl.Table,

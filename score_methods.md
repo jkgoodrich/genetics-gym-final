@@ -20,13 +20,37 @@ This document describes each variant effect prediction score imported by `data_p
 | gMVP (standalone) | enst, aa_pos, aa_ref, aa_alt | -- | 65,009,313 (after dedup) | -- | -- | GRCh38 | [Li et al. 2022](https://doi.org/10.1038/s41467-022-34025-5) | [gMVP pre-computed scores](https://doi.org/10.1038/s41467-022-34025-5) |
 | PolyPhen-2 v2.2.2 | locus, alleles, enst | 107,354 transcripts | 273,297,643 | -- | Ensembl 105 / GENCODE 39 (VEP v105) | GRCh38 | [Adzhubei et al. 2010](https://doi.org/10.1038/nmeth0410-248); [Adzhubei et al. 2013](https://doi.org/10.1002/0471142905.hg0720s76) | [Web](http://genetics.bwh.harvard.edu/pph2/) |
 | SIFT v5.2.2 | locus, alleles, enst | 103,767 transcripts | 270,062,117 | -- | Ensembl 105 / GENCODE 39 (VEP v105) | GRCh38 | [Ng & Henikoff 2003](https://doi.org/10.1093/nar/gkg509); [Kumar et al. 2009](https://doi.org/10.1038/nprot.2009.86) | [Web](https://sift.bii.a-star.edu.sg/sift4g/) |
-| REVEL | locus, alleles, enst | 77,267 transcripts | 226,125,530 | -- | Scores: GENCODE v9 / Ensembl 64 (GRCh37); ENST column added May 2021 (version undocumented) | GRCh37 native; GRCh38 via liftOver | [Ioannidis et al. 2016](https://doi.org/10.1016/j.ajhg.2016.08.016) | [Web](https://sites.google.com/site/revelgenomics/); [Zenodo](https://zenodo.org/records/7072866) |
+| REVEL | locus, alleles, aa_ref, aa_alt | -- | -- | -- | Scores: GENCODE v9 / Ensembl 64 (GRCh37); ENST column dropped (undocumented version) | GRCh37 native; GRCh38 via liftOver | [Ioannidis et al. 2016](https://doi.org/10.1016/j.ajhg.2016.08.016) | [Web](https://sites.google.com/site/revelgenomics/); [Zenodo](https://zenodo.org/records/7072866) |
 | MPC | locus, alleles, enst | 18,245 transcripts | 70,313,598 | -- | gnomAD v4.1.1 annotation pipeline (VEP v105 / Ensembl 105 / GENCODE 39) | GRCh38 (native; gnomAD v4.1.1) | [Samocha et al. 2017](https://doi.org/10.1101/148353) | [GitHub](https://github.com/broadinstitute/regional_missense_constraint) |
 | CADD v1.7 | locus, alleles | -- | -- | -- | Ensembl 110 / GENCODE 44 (VEP v110) | GRCh38 | [Kircher et al. 2014](https://doi.org/10.1038/ng.2892); [Schubach et al. 2024](https://doi.org/10.1093/nar/gkad989) | [Web](https://cadd.gs.washington.edu/); [GitHub](https://github.com/kircherlab/CADD-scripts) |
 | GPN-MSA | locus, alleles | -- | 8,804,242,314 | -- | Ensembl 109 / GENCODE 43 | GRCh38 | [Benegas et al. 2025](https://doi.org/10.1038/s41587-024-02511-w) | [GitHub](https://github.com/songlab-cal/gpn); [HuggingFace](https://huggingface.co/datasets/songlab/gpn-msa-hg38-scores) |
 | phyloP | locus | -- | 2,852,623,265 | -- | -- | GRCh38 | [Pollard et al. 2010](https://doi.org/10.1101/gr.097857.109); [Zoonomia Consortium 2020](https://doi.org/10.1038/s41586-020-2876-6); [Christmas et al. 2023](https://doi.org/10.1126/science.abn3943) | [PHAST](http://compgen.cshl.edu/phast/); [Cactus 241-way](https://hgdownload.cse.ucsc.edu/goldenPath/hg38/cactus241way/) |
 | dbNSFP4 variant (PrimateAI, M-CAP) | locus, alleles | -- | -- | -- | -- | GRCh38 (via dbNSFP 4.4a) | [Sundaram 2018](https://doi.org/10.1038/s41588-018-0167-z); [Jagadeesh 2016](https://doi.org/10.1038/ng.3703) | [dbNSFP](https://sites.google.com/site/jpaborern/dbnsfp) |
 | dbNSFP4 transcript (MVP, gMVP) | locus, alleles, enst | -- | -- | -- | GENCODE v29 / Ensembl 94 (dbNSFP 4.4a) | GRCh38 (via dbNSFP 4.4a) | [Qi 2021](https://doi.org/10.1093/nar/gkaa1113); [Li 2022](https://doi.org/10.1038/s41467-022-34025-5) | [dbNSFP](https://sites.google.com/site/jpaborern/dbnsfp) |
+
+## Pipeline Status
+
+| Score | Key | Import | Map | Validate |
+|-------|-----|--------|-----|----------|
+| ESM1b | `uniprot_map_id, aa_pos, aa_ref, aa_alt` | Parse bare UniProt accessions, resolve to canonical isoform IDs via 2021_04 sprot | `map_bare_uniprot`: join to UniProt 2021_04 sprot canonical isoforms by `uniprot_id` | UniProt mapping + coverage + sequence match |
+| MisFit | `uniprot_id, aa_pos, aa_ref, aa_alt` | Parse V1.5 SNV file; prepend "chr" to `Chrom`; dedup on protein-level key | `map_bare_uniprot`: join to UniProt 2021_04 sprot+trembl union by `uniprot_id` | UniProt mapping + coverage + sequence match; GENCODE v38 cross-check |
+| RaSP | `uniprot_id, aa_pos, aa_ref, aa_alt` | Read pre-computed AlphaFold predictions HT | `map_bare_uniprot`: join to UniProt 2021_02 union filtered to AF DB v2 IDs | UniProt mapping + coverage + sequence match |
+| ProteinMPNN | `uniprot_id, aa_pos, aa_ref, aa_alt` | Read pre-computed HT; rename `uniprot` → `uniprot_id` | `map_bare_uniprot`: join to UniProt 2021_02 union filtered to AF DB v2 IDs | UniProt mapping + coverage + sequence match |
+| CPT | `uniprot_entry, aa_pos, aa_ref, aa_alt` | Parse per-protein CSVs; resolve entry names to accession IDs via 2022_02 sprot+trembl | `map_bare_uniprot`: join to UniProt 2021_02 (primary) + 2022_02 (fallback) | UniProt mapping + coverage + sequence match; entry_name lookup |
+| popEVE | `NP, aa_pos, aa_ref, aa_alt` | Parse popEVE scores; includes EVE and ESM-1v subscores | `map_refseq_np`: match NP accessions to UniProt via 2021_02 (primary) + 2025_10 (fallback) sequence matching | Coverage + sequence match |
+| AM (canonical) | `uniprot_id, aa_pos, aa_ref, aa_alt` | Parse protein-level AA substitutions file | `map_bare_uniprot`: join to UniProt 2021_02 by `uniprot_id` | UniProt mapping + coverage + sequence match |
+| AM (isoforms) | `enst, aa_pos, aa_ref, aa_alt` | Parse isoform AA substitutions file; strip ENST version suffix | `map_am_isoforms`: match GENCODE v32 ENSTs to UniProt 2021_02 (primary) + 2025_10 (fallback) via sequence | Coverage + sequence match |
+| PrimateAI-3D | `enst, aa_pos, aa_ref, aa_alt` | Parse tab-separated scores; dedup on protein-level key | `map_transcript_aa`: match GENCODE v35 ENSTs to UniProt 2021_02 (primary) + 2025_10 (fallback) via sequence | Coverage + sequence match |
+| gMVP | `enst, aa_pos, aa_ref, aa_alt` | Parse gMVP scores; dedup on transcript+AA key | No mapping | -- |
+| PolyPhen-2 | `locus, alleles, enst` | Extract from VEP v105 context HT | No mapping (already on GENCODE v39) | -- |
+| SIFT | `locus, alleles, enst` | Extract from VEP v105 context HT | No mapping (already on GENCODE v39) | -- |
+| MPC | `locus, alleles, enst` | Read gnomAD v4.1.1 MPC HT; rename `transcript` → `enst` | No mapping (already on GENCODE v39) | -- |
+| REVEL | `locus, alleles, aa_ref, aa_alt` | Parse CSV; use GRCh38 liftOver coords; drop transcript IDs; dedup on AA change (86 ties) | No mapping (amino-acid-level, no transcript) | -- |
+| CADD | `locus, alleles` | Parse whole-genome SNV TSV | No mapping (locus-only) | -- |
+| GPN-MSA | `locus, alleles` | Parse headerless TSV | No mapping (locus-only) | -- |
+| phyloP | `locus` | Read pre-computed phyloP HT | No mapping (locus-only) | -- |
+| dbNSFP4 variant | `locus, alleles` | Read pre-built dbNSFP 4.4a HT | No mapping (locus-only) | -- |
+| dbNSFP4 transcript | `locus, alleles, enst` | Read pre-built dbNSFP 4.4a HT | Deferred | Deferred |
 
 ---
 
@@ -419,7 +443,12 @@ For the 26 proteins with `seq_len_match = False` (max_aa_pos not matching UniPro
 
 - **Function:** `map_popeve` in `genetics_gym/utils/mapping.py`
 - **Strategy:** Sequence reconstruction + matching. Since popEVE uses RefSeq NP accessions (not UniProt IDs), we reconstruct protein sequences from per-position `aa_ref` values (grouped by NP, sorted by `aa_pos`), then match against UniProt release sequences.
-- **UniProt versions:** 2021_02 (primary) + 2025_10 (fallback). 2021_02 matches the AlphaFold DB v2 proteome; 2025_10 recovers ~264 additional NPs whose sequences entered UniProt after 2021_02. Together they cover every NP that matches any of our five tested releases. All positions are consecutive (no gaps) across all 18,313 NPs.
+- **UniProt versions:** 2021_02 (primary) + 2025_10 (fallback). 2021_02 matches the AlphaFold DB v2 proteome; 2025_10 recovers 264 additional NPs whose sequences entered UniProt after 2021_02. Together they cover every NP that matches any of our five tested releases. All positions are consecutive (no gaps) across all 18,313 NPs.
+- **Mapping results:**
+  - Total NPs: 18,313
+  - Matched 2021_02: 17,765
+  - Matched 2025_10: 264
+  - Unmatched: 284
 - **Data corrections:** 3 NP accessions have a known data error where `aa_ref` at position 1 is `L` instead of `M` (methionine). Verified against RefSeq protein FASTA (2026-03-10 download): the actual RefSeq sequences have `M` at position 1 and match UniProt. These are corrected at mapping time and flagged with `aa_ref_corrected=True`:
   - `NP_001091974.1` → A0A5H1ZRQ2 (probable ATP-dependent RNA helicase DDX17 isoform 3)
   - `NP_001230115.1` → P11309 (serine/threonine-protein kinase pim-1)
@@ -440,13 +469,12 @@ Each NP's reconstructed sequence was tested against all five available UniProt r
 | 2021_02,2021_03,2021_04,2022_02,2025_10 | ~17,736 |
 | 2022_02,2025_10 | ~121 |
 | 2025_10 | ~109 |
-| 2021_02,2021_03,2021_04,2022_02 | ~16 |
 | 2021_02,2021_03,2021_04,2025_10 | ~26 |
-| 2021_02,2021_03,2021_04 | ~4 |
-| other patterns | ~15 |
+| 2021_02,2021_03,2021_04,2022_02 | ~16 |
+| other patterns | ~19 |
 | none | ~286 |
 
-2021_02 was chosen as primary because it matches the AlphaFold DB v2 human proteome release. 2025_10 is the fallback, providing the best complementary coverage: every NP that matches any release also matches at least one of 2021_02 or 2025_10. Expected totals: ~18,027 matched (~17,763 primary + ~264 fallback), ~286 unmatched.
+2021_02 was chosen as primary because it matches the AlphaFold DB v2 human proteome release. 2025_10 is the fallback, providing the best complementary coverage: every NP that matches any release also matches at least one of 2021_02 or 2025_10. Actual totals: 18,029 matched (17,765 primary + 264 fallback), 284 unmatched.
 
 ##### Unmatched NP breakdown (~286 total)
 
@@ -457,6 +485,29 @@ Each NP's reconstructed sequence was tested against all five available UniProt r
 | popEVE data errors (corrected) | 3 | L→M at position 1. Corrected by `map_popeve`; match UniProt after correction. These are no longer unmatched. |
 
 Of the ~286 remaining unmatched, 7 have matching GENCODE v39 translation sequences (could potentially be mapped via the GENCODE-UniProt linker in a future step).
+
+#### Validation
+
+**Coverage validation:**
+
+| Metric | Value |
+|--------|-------|
+| Total proteins (NP IDs) | 18,313 |
+| Total variants | 184,997,718 |
+| Proteins with missing score | 18 |
+| Global max aa_pos | 2,302 |
+
+**Sequence validation (UniProt 2021_02, all isoforms):**
+
+| Metric | Value |
+|--------|-------|
+| Total proteins (NP IDs) | 18,313 |
+| Matched in UniProt | 17,765 (97.0%) |
+| — of which canonical | 15,705 |
+| — of which non-canonical | 2,060 |
+| Not matched | 548 |
+
+Note: The sequence validation uses the 2021_02-only reconstructed sequence match (single-version). The mapping pipeline uses 2021_02 primary + 2025_10 fallback, achieving 18,029 total matches (17,765 + 264). The 548 unmatched in sequence validation includes 264 NPs that are recovered by the 2025_10 fallback in the mapping step.
 
 ---
 
@@ -538,6 +589,7 @@ Uses `map_bare_uniprot` with UniProt 2021_02 (Swiss-Prot + TrEMBL union). Resolv
 #### Method
 
 - **Score type:** Same calibrated pathogenicity probability as AlphaMissense (canonical); see that section for model, training, and classification details.
+- **AlphaFold DB usage:** The pipeline (`pipeline_missense.py`) fetches AlphaFold DB v4 structures (`AF-{protein_id}-F1-model_v4.cif`) for spatial cropping around the variant position. For isoform transcripts that lack a corresponding AFDB structure, the code falls back to contiguous cropping (a sequence window centered on the variant) instead of 3D spatial cropping.
 - **Coverage:** ~60,000 non-canonical transcript isoforms, ~421 million amino acid substitutions. Note: isoform predictions are described as "NOT thoroughly evaluated" in the Zenodo release and should be used with caution.
 
 #### Mapping
@@ -545,6 +597,49 @@ Uses `map_bare_uniprot` with UniProt 2021_02 (Swiss-Prot + TrEMBL union). Resolv
 - **Function:** `map_am_isoforms` in `genetics_gym/utils/mapping.py`
 - **Strategy:** Sequence reconstruction + matching. Protein sequences are reconstructed from per-position `aa_ref` values (grouped by ENST, sorted by `aa_pos`), then matched against UniProt release sequences. Unlike PrimateAI-3D, AM isoforms scores position 1 (start methionine), so reconstruction produces complete sequences with a high match rate (~98.3% against 2021_02 alone).
 - **UniProt versions:** 2021_02 (primary, confirmed by Zenodo metadata) + 2025_10 (fallback).
+- **Mapping results:**
+  - Total ENSTs: 63,035
+  - Matched 2021_02: 61,984
+  - Matched 2025_10: 498
+  - Unmatched: 553
+
+##### UniProt version match matrix
+
+Each ENST's reconstructed sequence was tested against all five available UniProt releases:
+
+| Match pattern | Count |
+|---------------|-------|
+| 2021_02,2021_03,2021_04,2022_02,2025_10 | 59,230 |
+| 2021_02,2021_03,2021_04,2022_02 | 1,296 |
+| 2021_02,2021_03,2021_04 | 948 |
+| none | 552 |
+| 2021_02 | 240 |
+| 2021_02,2021_03 | 228 |
+| 2022_02,2025_10 | 206 |
+| 2025_10 | 172 |
+| 2021_04,2022_02,2025_10 | 84 |
+| 2021_03,2021_04,2022_02,2025_10 | 36 |
+| 2021_02,2021_03,2021_04,2025_10 | 19 |
+| other patterns | 24 |
+
+2021_02 was chosen as primary because it matches the AlphaFold DB proteome used by AlphaMissense. 2025_10 is the fallback, recovering 498 additional ENSTs. Together they cover 62,482 of 63,035 ENSTs (99.1%). The 552 unmatched ENSTs have sequences not present in any of the five tested UniProt releases.
+
+##### AlphaFold DB sequence comparison
+
+Reconstructed AM isoform sequences were compared against the AlphaFold2 human proteome FASTA (`UP000005640_9606.fasta.gz` + `UP000005640_9606_additional.fasta.gz`, filtered to human OX=9606). The combined AF2 sequences HT contains 105,633 entries (20,648 canonical + 84,985 isoforms).
+
+| Metric | Count |
+|--------|-------|
+| Exact sequence match in AF2 | 59,449 (94.3%) |
+| No sequence match in AF2 | 3,586 |
+
+Of the 3,586 unmatched:
+- Most correspond to GENCODE v32 translations that matched a TrEMBL (unreviewed) UniProt entry. TrEMBL proteins are not included in the AF2 reference proteome FASTAs, which only contain SwissProt (reviewed) entries and their isoforms.
+- 8 have a UniProt isoform ID that exists in AF2 but with a different sequence length (e.g. GENCODE v32 sequence diverged from the current UniProt isoform).
+- Some canonical isoform matches (e.g. `Q4VXU2-1`) don't appear in AF2 because AF2 stores canonical entries under bare accessions (`Q4VXU2`) without the `-1` suffix, and the sequences may differ in length.
+
+This confirms that AM isoform scoring used contiguous cropping (no 3D structure) for the ~6% of transcripts without a matching AF2 entry, consistent with the pipeline's fallback behavior.
+
 - **Added fields:**
   - `uniprot_id`: bare UniProt accession matched by sequence (or missing)
   - `uniprot_isoform`: resolved isoform ID (e.g. "Q9P1T7-1")
@@ -563,7 +658,6 @@ Uses `map_bare_uniprot` with UniProt 2021_02 (Swiss-Prot + TrEMBL union). Resolv
 | Incomplete | 0 |
 | Score out of range [0, 1] | 0 |
 | Global score range | 0.0006–1.0000 |
-| Global max aa_pos | 35,991 |
 
 **Sequence validation (UniProt 2021_02, all isoforms):**
 
@@ -571,9 +665,11 @@ Uses `map_bare_uniprot` with UniProt 2021_02 (Swiss-Prot + TrEMBL union). Resolv
 |--------|-------|
 | Total transcripts (ENST) | 63,035 |
 | Matched in UniProt | 61,984 (98.3%) |
-| — of which canonical | 47,444 |
-| — of which non-canonical | 14,540 |
+| — of which canonical | 47,509 |
+| — of which non-canonical | 14,475 |
 | Not matched | 1,051 |
+
+Note: The sequence validation uses the 2021_02-only reconstructed sequence match. The mapping pipeline uses 2021_02 primary + 2025_10 fallback, achieving 62,482 total matches (61,984 + 498). The 1,051 unmatched in sequence validation includes 498 ENSTs recovered by 2025_10 fallback.
 
 ### PrimateAI-3D
 
@@ -614,7 +710,13 @@ Uses `map_bare_uniprot` with UniProt 2021_02 (Swiss-Prot + TrEMBL union). Resolv
 - **Function:** `map_pai3d` in `genetics_gym/utils/mapping.py`
 - **Strategy:** GENCODE v35 translation sequence matching. Since PrimateAI-3D does not score position 1 (start methionine) for most transcripts, reconstructing sequences from scored positions produces incomplete sequences. Instead, full translation sequences from GENCODE v35 (the release matching PAI3D's Ensembl 101 transcript IDs) are matched against UniProt release sequences.
 - **UniProt versions:** 2021_02 (primary) + 2025_10 (fallback). 2021_02 matches the AlphaFold DB v1 proteome used for PrimateAI-3D's 3D-CNN input structures. 2025_10 recovers ~181 additional ENSTs. Together they cover every ENST that matches any of our five tested releases.
-- **GENCODE v35 coverage:** Of 19,068 PAI3D ENSTs, ~18,964 are found in GENCODE v35 translations (~104 not found — these may be from Ensembl-only transcripts not in GENCODE, or retired/updated IDs).
+- **GENCODE v35 coverage:** Of 19,068 PAI3D ENSTs, 18,964 are found in GENCODE v35 translations (104 not found — these may be from Ensembl-only transcripts not in GENCODE, or retired/updated IDs).
+- **Mapping results:**
+  - Total ENSTs in translations: 18,964
+  - Matched 2021_02: 18,758
+  - Matched 2025_10: 181
+  - Unmatched: 25 (in GENCODE v35 but no UniProt sequence match)
+  - Not in GENCODE v35: 104
 - **Added fields:**
   - `uniprot_id`: bare UniProt accession matched by sequence (or missing)
   - `uniprot_isoform`: resolved isoform ID (e.g. "Q9P1T7-1")
@@ -636,7 +738,7 @@ Each GENCODE v35 translation sequence (for PAI3D ENSTs) was tested against all f
 | other patterns | ~13 |
 | none | ~25 |
 
-Expected totals: ~18,939 matched (~18,758 primary + ~181 fallback), ~25 unmatched (in GENCODE v35 but no UniProt match in any release), plus ~104 ENSTs not in GENCODE v35.
+Actual totals: 18,939 matched (18,758 primary + 181 fallback), 25 unmatched (in GENCODE v35 but no UniProt match in any release), plus 104 ENSTs not in GENCODE v35.
 
 #### Validation
 
@@ -699,7 +801,7 @@ No mapping step — gMVP is keyed by Ensembl transcript ID (`enst`), not UniProt
 #### Import
 
 - **Score field:** `revel`
-- **Key:** `[locus, alleles, enst]`
+- **Key:** `[locus, alleles, aa_ref, aa_alt]`
 - **Directionality:** Higher = more deleterious
 - **Version:** May 2021 update. Update history: original (2016, 7 columns, hg19 only) → Feb 2020 (added `grch38_pos` via liftOver) → Apr 2021 (quality fix: GRCh38 positions set to missing for ambiguous liftOvers or changed reference alleles) → May 2021 (added `Ensembl_transcriptid` column).
 - **Input format:** CSV with GRCh37 and GRCh38 positions
@@ -711,14 +813,14 @@ No mapping step — gMVP is keyed by Ensembl transcript ID (`enst`), not UniProt
 
 - **Ensembl version:** Scores were originally computed using GENCODE v9 / Ensembl 64 (GRCh37, May 2011), via dbNSFP v2.x which was built on that gene set. The `Ensembl_transcriptid` column was added in the May 2021 update — the specific Ensembl version used to assign these transcript IDs is not documented anywhere (the REVEL website, paper, and Zenodo record are all silent on this). The IDs are unversioned (e.g. `ENST00000417324`), making programmatic verification difficult.
 - **Filtering:** Rows where `grch38_pos == "."` are excluded (no valid GRCh38 liftover).
-- **Transcript IDs:** Semicolon-separated unversioned ENST IDs in `Ensembl_transcriptid`; exploded into one row per transcript in the import pipeline. ~3.66% of genomic positions have multiple REVEL scores (different amino acid changes at the same position mapping to different transcripts).
+- **Transcript IDs:** The `Ensembl_transcriptid` column is dropped at import — it only enumerates which transcripts share a given amino acid change and is from an undocumented Ensembl version. REVEL is treated as an amino-acid-change-level score keyed by (locus, alleles, aa_ref, aa_alt). 3,931,463 / 77,489,039 (~5.1%) of (locus, alleles) pairs have multiple distinct REVEL scores because different transcripts produce different amino acid changes at the same genomic position. Deduplicated on (locus, alleles, aa_ref, aa_alt); 86 of ~81M groups had slightly different scores for the same AA change (one value kept arbitrarily).
 - **Genome build:** GRCh37 (hg19) native; GRCh38 coordinates via liftOver (added Feb 2020). The import pipeline uses `grch38_pos`.
 - **Position:** 1-based genomic positions
 - **Source:** `gs://missense-scoring/revel_with_transcript_ids`
 
 #### Method
 
-- **Score type:** Proportion of trees in a Random Forest that classified the variant as pathogenic, range [0, 1]. Higher scores indicate greater likelihood of being disease-causing. Example threshold: score > 0.5 yields 75.4% sensitivity and 89.1% specificity. REVEL is NOT a transcript-specific prediction — the same score applies to all transcripts at a given genomic position; the transcript IDs simply enumerate which transcripts the amino acid change maps to.
+- **Score type:** Proportion of trees in a Random Forest that classified the variant as pathogenic, range [0, 1]. Higher scores indicate greater likelihood of being disease-causing. Example threshold: score > 0.5 yields 75.4% sensitivity and 89.1% specificity. REVEL scores differ across transcripts when a genomic variant produces different amino acid changes in different reading frames (~5.1% of locus/alleles pairs).
 - **Model:** Random Forest classifier (R `randomForest` package). 1,000 binary classification trees; 4 features randomly selected as candidates per split. Balanced bootstrap samples with equal numbers (n = 6,182) of disease and neutral variants per sample. Out-of-bag (OOB) error estimation for validation.
 - **Component scores (13 tools, 18 individual scores):**
   - *Functional prediction (10 scores from 9 tools):* MutPred (newly computed), FATHMM v2.3, VEST 3.0, PolyPhen-2 HDIV, PolyPhen-2 HVAR, SIFT, PROVEAN v1.1, MutationAssessor, MutationTaster, LRT — sourced from dbNSFP v2.7 (Sep 2014) and v2.9 (Feb 2015), except MutPred which was computed using UniProt canonical sequences (Ensembl canonical otherwise).

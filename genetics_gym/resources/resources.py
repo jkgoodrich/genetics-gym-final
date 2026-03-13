@@ -12,7 +12,8 @@ from genetics_gym.resources.constants import (
     UNIPROT_RELEASES,
 )
 from genetics_gym.resources.paths import (
-    AF2_UNIPROT_MAPPING_HT_PATH,
+    AF2_INPUT_BASE,
+    AF2_SEQUENCES_HT_PATH,
     GENCODE_INPUT_BASE,
     GENCODE_INTERMEDIATE_BASE,
     GENCODE_LINKER_BASE,
@@ -245,8 +246,17 @@ MISSENSE_TRANSCRIPT_LINKER = TableResource(MISSENSE_TRANSCRIPT_LINKER_PATH)
 # Missense score resources
 ########################################################################################
 
-AF2_UNIPROT_ISOFORM_MAPPING = TableResource(AF2_UNIPROT_MAPPING_HT_PATH)
-"""AlphaFold2 UniProt isoform mapping TableResource."""
+AF2_CANONICAL_FASTA_PATH = f"{AF2_INPUT_BASE}/UP000005640_9606.fasta.gz"
+"""GCS path for the AlphaFold2 canonical human proteome FASTA."""
+
+AF2_ISOFORM_FASTA_PATH = f"{AF2_INPUT_BASE}/UP000005640_9606_additional.fasta.gz"
+"""GCS path for the AlphaFold2 additional isoforms FASTA."""
+
+AF2_ACCESSION_IDS_PATH = f"{AF2_INPUT_BASE}/accession_ids.csv"
+"""GCS path for the AlphaFold DB accession IDs CSV (all organisms)."""
+
+AF2_SEQUENCES = TableResource(AF2_SEQUENCES_HT_PATH)
+"""Combined AlphaFold2 sequences (canonical + isoforms) TableResource."""
 
 MPC = TableResource(MPC_HT_PATH)
 """MPC v4.1.1 TableResource."""

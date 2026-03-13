@@ -59,11 +59,16 @@ logger.setLevel(logging.INFO)
 def get_af_db_v2_uniprot_ids() -> hl.Table:
     """Load AlphaFold DB v2 UniProt accessions as a keyed Hail Table.
 
+    Reads from the accession_ids.csv (5-column, no header) and extracts
+    distinct UniProt accessions (first column).
+
     :return: A Hail Table keyed by ``uniprot_id`` containing the UniProt
         accessions from the AlphaFold DB v2 human proteome.
     """
-    ht = hl.import_table(AF_DB_V2_UNIPROT_IDS_PATH, no_header=True)
-    return ht.key_by(uniprot_id=ht.f0).select()
+    ht = hl.import_table(AF_DB_V2_UNIPROT_IDS_PATH, no_header=True, delimiter=",")
+    ht = ht.select(uniprot_id=ht.f0)
+    ht = ht.key_by("uniprot_id")
+    return ht.distinct()
 
 
 def get_scores_config() -> Dict[str, Dict[str, Any]]:
@@ -224,6 +229,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "path": REVEL_PATH,
             "import_args": {"delimiter": ",", "min_partitions": 1000},
             "parse_func": parse_revel,
+            "select_fields": [AA_REF_FIELD, AA_ALT_FIELD, *SCORE_FIELDS["revel"]],
         },
         "polyphen": {
             "path": vep_context.versions[LINKER_VEP_VERSION].path,
@@ -686,15 +692,23 @@ def parse_revel(ht: hl.Table) -> hl.Table:
         1,35142,35142,G,C,T,R,0.035,ENST00000417324
         1,35142,35142,G,T,T,K,0.043,ENST00000417324
 
-    Output schema when run through `import_score` with `get_scores_config()["revel"]`::
+    REVEL is an amino-acid-change-level prediction: the same (locus, alleles,
+    aa_ref, aa_alt) tuple always receives the same score (confirmed for all but
+    86 of ~81M groups, where scores differ slightly — these are deduplicated by
+    taking one value). The ``Ensembl_transcriptid`` column is dropped since it
+    only enumerates which transcripts share a given amino acid change.
+
+    Output schema when run through ``import_score`` with
+    ``get_scores_config()["revel"]``::
 
         Row fields:
             'locus': locus<GRCh38>
             'alleles': array<str>
-            'enst': str
+            'aa_ref': str
+            'aa_alt': str
             'revel': float64
 
-        Key: ['locus', 'alleles', 'enst']
+        Key: ['locus', 'alleles']
 
     :param ht: The Hail Table to parse.
     :return: A Hail Table with the REVEL score.
@@ -708,11 +722,13 @@ def parse_revel(ht: hl.Table) -> hl.Table:
         **{
             AA_REF_FIELD: ht.aaref,
             AA_ALT_FIELD: ht.aaalt,
-            ENSEMBL_TRANSCRIPT_ID_FIELD: ht.Ensembl_transcriptid.split(";"),
         },
         revel=hl.float(ht.REVEL),
     )
-    ht = ht.explode(ENSEMBL_TRANSCRIPT_ID_FIELD)
+    # Deduplicate on (locus, alleles, aa_ref, aa_alt). 86 groups have slightly
+    # different scores across duplicate rows; distinct() keeps one arbitrarily.
+    ht = ht.key_by("locus", "alleles", AA_REF_FIELD, AA_ALT_FIELD)
+    ht = ht.distinct()
 
     return ht
 

@@ -10,6 +10,7 @@ from genetics_gym.resources.constants import (
     AA_REF_FIELD,
     AM_SCORE_FIELD,
     ENSEMBL_TRANSCRIPT_ID_FIELD,
+    GMVP_SCORE_FIELD,
     PAI3D_SCORE_FIELD,
     POPEVE_SCORE_FIELD,
     RASP_SCORE_FIELD,
@@ -603,6 +604,11 @@ def validate_pai3d(ht: hl.Table) -> hl.Table:
     return _validate_coverage(ht, ENSEMBL_TRANSCRIPT_ID_FIELD, PAI3D_SCORE_FIELD)
 
 
+def validate_gmvp(ht: hl.Table) -> hl.Table:
+    """Validate gMVP per-transcript coverage and completeness."""
+    return _validate_coverage(ht, ENSEMBL_TRANSCRIPT_ID_FIELD, GMVP_SCORE_FIELD)
+
+
 def validate_am_isoforms(ht: hl.Table) -> hl.Table:
     """Validate AM isoforms per-transcript coverage and completeness."""
     return _validate_coverage(ht, ENSEMBL_TRANSCRIPT_ID_FIELD, AM_SCORE_FIELD)
@@ -615,6 +621,11 @@ def validate_popeve_by_sequence(ht: hl.Table) -> hl.Table:
 
 def validate_pai3d_by_sequence(ht: hl.Table) -> hl.Table:
     """Reconstruct PAI3D per-ENST sequences and match against UniProt 2021_02."""
+    return _reconstruct_and_match_sequences(ht, ENSEMBL_TRANSCRIPT_ID_FIELD, "2021_02")
+
+
+def validate_gmvp_by_sequence(ht: hl.Table) -> hl.Table:
+    """Reconstruct gMVP per-ENST sequences and match against UniProt 2021_02."""
     return _reconstruct_and_match_sequences(ht, ENSEMBL_TRANSCRIPT_ID_FIELD, "2021_02")
 
 
@@ -768,6 +779,11 @@ def log_pai3d_validation_summary(ht, score_name):
     _log_coverage_summary(ht, score_name, "transcripts (ENST)")
 
 
+def log_gmvp_validation_summary(ht, score_name):
+    """Log gMVP coverage and completeness statistics."""
+    _log_coverage_summary(ht, score_name, "transcripts (ENST)")
+
+
 def log_am_isoforms_validation_summary(ht, score_name):
     """Log AM isoforms coverage and completeness statistics."""
     _log_coverage_summary(ht, score_name, "transcripts (ENST)")
@@ -780,6 +796,11 @@ def log_popeve_sequence_validation_summary(ht, score_name):
 
 def log_pai3d_sequence_validation_summary(ht, score_name):
     """Log PAI3D sequence → UniProt match results."""
+    _log_sequence_match_summary(ht, score_name, "transcripts (ENST)")
+
+
+def log_gmvp_sequence_validation_summary(ht, score_name):
+    """Log gMVP sequence → UniProt match results."""
     _log_sequence_match_summary(ht, score_name, "transcripts (ENST)")
 
 
@@ -812,6 +833,7 @@ COVERAGE_VALIDATORS = {
         "AM isoforms",
     ),
     "pai3d": (validate_pai3d, log_pai3d_validation_summary, "PrimateAI-3D"),
+    "gmvp": (validate_gmvp, log_gmvp_validation_summary, "gMVP"),
 }
 
 # Scores that use a sequence-reconstruction → UniProt match validator.
@@ -831,5 +853,10 @@ SEQUENCE_VALIDATORS = {
         validate_pai3d_by_sequence,
         log_pai3d_sequence_validation_summary,
         "PrimateAI-3D",
+    ),
+    "gmvp": (
+        validate_gmvp_by_sequence,
+        log_gmvp_sequence_validation_summary,
+        "gMVP",
     ),
 }

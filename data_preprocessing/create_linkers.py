@@ -18,6 +18,10 @@ from genetics_gym.resources.constants import (
 )
 from genetics_gym.resources.paths import LINKER_TMP_DIR
 from genetics_gym.resources.resources import (
+    AF2_ACCESSION_IDS_PATH,
+    AF2_CANONICAL_FASTA_PATH,
+    AF2_ISOFORM_FASTA_PATH,
+    AF2_SEQUENCES,
     MISSENSE_TRANSCRIPT_LINKER,
     get_gencode_input_path,
     get_gencode_resource,
@@ -31,11 +35,13 @@ from genetics_gym.resources.resources import (
 )
 from genetics_gym.utils.linkers import (
     GENCODE_TRANSLATIONS_COLNAMES,
+    build_alphafold2_sequences,
     build_gencode_cds_overlap_ht,
     build_missense_transcript_linker,
     convert_fasta_to_table,
     convert_gencode_transcripts_fasta_to_table,
     convert_refseq_fasta_to_table,
+    convert_uniprot_fasta_to_table,
     explode_gencode_positions,
     import_gencode_gtf,
     make_gencode_cds_table,
@@ -164,6 +170,31 @@ def main(args):
         )
         ht.write(get_gencode_resource(version, "uniprot_map").path, overwrite=overwrite)
         logger.info(f"Finished building GENCODE {version} UniProt map")
+
+    if args.build_alphafold2_sequences:
+        logger.info("Building AlphaFold2 sequences table...")
+        canonical_ht = convert_uniprot_fasta_to_table(AF2_CANONICAL_FASTA_PATH)
+        isoform_ht = convert_uniprot_fasta_to_table(AF2_ISOFORM_FASTA_PATH)
+        accession_ht = hl.import_table(
+            AF2_ACCESSION_IDS_PATH,
+            no_header=True,
+            delimiter=",",
+        )
+        accession_ht = accession_ht.select(
+            accession=accession_ht.f0,
+            af_start=hl.int32(accession_ht.f1),
+            af_end=hl.int32(accession_ht.f2),
+            af_entry_id=accession_ht.f3,
+            af_version=hl.int32(accession_ht.f4),
+        )
+        ht = build_alphafold2_sequences(canonical_ht, isoform_ht, accession_ht)
+        ht = ht.checkpoint(AF2_SEQUENCES.path, overwrite=overwrite)
+        n_total = ht.count()
+        n_isoform = ht.filter(ht.is_isoform).count()
+        logger.info(
+            f"AlphaFold2 sequences: {n_total} total ({n_total - n_isoform} "
+            f"canonical, {n_isoform} isoforms)"
+        )
 
     if args.build_missense_linker:
         logger.info("Building missense transcript linker...")
@@ -306,6 +337,16 @@ def get_parser():
         help="GENCODE version for --build-gencode-uniprot-map (default: v39).",
         default=LINKER_GENCODE_VERSION,
         choices=GENCODE_VERSIONS,
+    )
+
+    # AlphaFold2 sequences.
+    parser.add_argument(
+        "--build-alphafold2-sequences",
+        help=(
+            "Build AlphaFold2 sequences table from canonical and isoform\n"
+            "UniProt FASTA files (UP000005640_9606)."
+        ),
+        action="store_true",
     )
 
     # Missense transcript linker.

@@ -64,6 +64,94 @@ GENCODE_TRANSLATIONS_COLNAMES = [
 ]
 
 
+def convert_uniprot_fasta_to_table(
+    fasta_path: str, min_partitions: int = 100, human_only: bool = True
+) -> hl.Table:
+    """Convert a UniProt FASTA file to a Hail Table.
+
+    Parses FASTA files with headers in the format::
+
+        >db|accession|entry_name description OS=organism OX=taxid GN=gene PE=N SV=N
+
+    Returns a Hail Table with fields parsed from the header and the protein
+    sequence. By default, only human entries (OX=9606) are kept.
+
+    :param fasta_path: Path to the UniProt FASTA file (local or GCS).
+    :param min_partitions: Minimum number of partitions for the output table.
+    :param human_only: If True, filter to human entries only (OX=9606).
+    :return: Hail Table with ``uniprot_id``, ``entry_name``, ``db``,
+        ``description``, ``gene_name``, ``sequence``, and ``aa_len`` fields.
+    """
+    spark = hl.utils.java.Env.spark_session()
+    df = spark.read.format("text").load(fasta_path, wholetext=True)
+    df = df.select(explode(split(df["value"], ">")).alias("entry"))
+
+    ht = hl.Table.from_spark(df)
+    ht = ht.filter(ht.entry != "")
+    # Filter entries whose header lacks the expected "db|accession|entry_name"
+    # pipe-delimited format (e.g. empty strings from the leading ">").
+    ht = ht.filter(ht.entry.split("\n")[0].split("\\|").length() >= 3)
+
+    split_expr = ht.entry.split("\n")
+    header = split_expr[0]
+
+    # Parse "db|accession|entry_name description OS=... GN=gene PE=N SV=N"
+    pipe_split = header.split("\\|")
+    entry_name_and_desc = pipe_split[2]
+    desc_split = entry_name_and_desc.split(" ", 2)
+
+    # Extract GN= field from the description (may not be present).
+    gene_match = header.split("GN=")
+    gene_name = hl.if_else(
+        gene_match.length() > 1,
+        gene_match[1].split(" ")[0],
+        hl.missing(hl.tstr),
+    )
+
+    ht = ht.select(
+        db=pipe_split[0],
+        uniprot_id=pipe_split[1],
+        entry_name=desc_split[0],
+        description=hl.if_else(desc_split.length() > 1, desc_split[1], ""),
+        gene_name=gene_name,
+        sequence=hl.str("").join(split_expr[1:]).upper(),
+    )
+    ht = ht.annotate(aa_len=hl.len(ht.sequence))
+
+    if human_only:
+        ht = ht.filter(ht.description.contains("OX=9606 "))
+
+    ht = ht.repartition(min_partitions)
+
+    return ht
+
+
+def build_alphafold2_sequences(canonical_ht, isoform_ht, accession_ht):
+    """Combine canonical and isoform AlphaFold2 sequence tables.
+
+    Unions two Hail Tables produced by ``convert_uniprot_fasta_to_table``,
+    adds an ``is_isoform`` flag, joins with the AlphaFold DB accession IDs,
+    and keys by ``uniprot_id``.
+
+    :param canonical_ht: Hail Table from the canonical proteome FASTA.
+    :param isoform_ht: Hail Table from the additional isoforms FASTA.
+    :param accession_ht: Hail Table from the AlphaFold DB accession IDs CSV
+        with fields ``accession``, ``af_start``, ``af_end``,
+        ``af_entry_id``, and ``af_version``.
+    :return: Combined Hail Table keyed by ``uniprot_id``.
+    """
+    canonical_ht = canonical_ht.annotate(is_isoform=False)
+    isoform_ht = isoform_ht.annotate(is_isoform=True)
+
+    ht = canonical_ht.union(isoform_ht)
+    ht = ht.key_by("uniprot_id")
+
+    accession_ht = accession_ht.key_by("accession")
+    ht = ht.annotate(**accession_ht[ht.uniprot_id])
+
+    return ht
+
+
 def build_missense_transcript_linker(ht):
     """Build a missense variant × transcript linker from VEP-annotated context.
 
