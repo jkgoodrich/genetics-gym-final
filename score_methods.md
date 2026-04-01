@@ -1145,3 +1145,50 @@ In 2021_04 sprot: 102 IDs appeared in multiple rows (10 with 3 copies, 92 with 2
 13. **GPN-MSA:** Benegas G, Albors C, Aw AJ, Ye C, Song YS. A DNA language model based on multispecies alignment predicts the effects of genome-wide variants. *Nature Biotechnology* 43(12), 1960--1965 (2025). [doi:10.1038/s41587-024-02511-w](https://doi.org/10.1038/s41587-024-02511-w). See also (original GPN): Benegas G, Batra SS, Song YS. DNA language models are powerful predictors of genome-wide variant effects. *PNAS* 120(44), e2311219120 (2023). [doi:10.1073/pnas.2311219120](https://doi.org/10.1073/pnas.2311219120)
 14. **MPC:** Samocha KE, Kosmicki JA, Karczewski KJ, O'Donnell-Luria AH, Pierce-Hoffman E, MacArthur DG, Neale BM, Daly MJ. Regional missense constraint improves variant deleteriousness prediction. *bioRxiv* (2017; not peer-reviewed as of March 2026). [doi:10.1101/148353](https://doi.org/10.1101/148353)
 15. **phyloP:** Pollard KS, Hubisz MJ, Rosenbloom KR, Siepel A. Detection of nonneutral substitution rates on mammalian phylogenies. *Genome Research* 20, 110--121 (2010). [doi:10.1101/gr.097857.109](https://doi.org/10.1101/gr.097857.109). See also (Zoonomia alignment): Zoonomia Consortium. A comparative genomics multitool for scientific discovery and conservation. *Nature* 587, 240--245 (2020). [doi:10.1038/s41586-020-2876-6](https://doi.org/10.1038/s41586-020-2876-6); Christmas MJ, Kaplow IM, Genereux DP, et al. Evolutionary constraint and innovation across hundreds of placental mammals. *Science* 380(6643), eabn3943 (2023). [doi:10.1126/science.abn3943](https://doi.org/10.1126/science.abn3943)
+
+---
+
+## Missing Score Reasons
+
+The `missing_reasons` struct on the combined output has one field per score.
+Each field is **missing** (`NA`) when the score is present, an **empty set** (`{}`)
+when the score is missing with no identified reason, or a **set of strings**
+explaining why the score is absent.
+
+### UniProt mapping reasons (protein-keyed scores only)
+
+These apply to scores joined via UniProt ID (AlphaMissense, ESM1b, MisFit,
+RaSP, ProteinMPNN, CPT, popEVE, PAI3D, gMVP).
+
+| Reason | Description |
+|--------|-------------|
+| `no_uniprot_match` | The transcript's CDS protein sequence was not found in any UniProt release. No UniProt ID could be resolved. |
+| `protein_not_in_uniprot_at_score_release` | The protein exists in later UniProt releases but was not present in the release the score used (e.g., 2021_02 for AlphaMissense). The protein was added to UniProt after the score was built. |
+| `gencode_version_sequence_change` | The transcript's protein sequence changed between an older GENCODE version (where it matched the score's UniProt release) and v39 (where it no longer matches). The score was built on the older sequence. |
+| `trembl_in_score_release` | The protein is TrEMBL-only (unreviewed) in the score's UniProt release, but has SwissProt entries in at least one other release. Indicates a sprot/trembl status change across releases. |
+| `all_trembl_and_only_sprot_scored` | The protein is in TrEMBL (unreviewed) across all UniProt releases and was never in SwissProt. Most scores only cover SwissProt (reviewed) proteins. |
+| `only_canonical_isoform_scored` | The best UniProt match for this transcript is a non-canonical isoform (e.g., Q96HA4-4), but the canonical isoform of the same gene (e.g., Q96HA4-1) IS in the score. The score covers the canonical protein but not this isoform. |
+| `uniprot_isoform_not_scored` | The best match is a non-canonical isoform; other non-canonical isoforms of this gene are scored, but not this one. |
+| `gene_not_scored` | The best match is a non-canonical isoform and no isoforms of this gene appear in the score at all. |
+| `uniprot_id_conflict` | Multiple distinct UniProt IDs share the same protein sequence for this transcript (e.g., a SwissProt entry and a TrEMBL entry, or entries from different genes). The resolved best match is canonical and reviewed, but the score has no row for it. |
+
+### AlphaFold2 dependency reason
+
+Applies to: AlphaMissense, RaSP, ProteinMPNN.
+
+| Reason | Description |
+|--------|-------------|
+| `protein_not_in_alphafold` | The matched protein's UniProt accession is not in the AlphaFold2 database. These scores depend on AF2 structures for prediction and cannot cover proteins that AF2 did not model. |
+
+### Transcript-level reasons
+
+| Reason | Applies to | Description |
+|--------|-----------|-------------|
+| `non_canonical_transcript` | MPC | The transcript is not the Ensembl canonical transcript. MPC was only computed for canonical transcripts. |
+| `position_1_not_scored` | PAI3D | The variant is at amino acid position 1 (start methionine). PAI3D does not score position 1 for most transcripts. |
+
+### Notes
+
+- Multiple reasons can appear in the same set (e.g., `{"all_trembl_and_only_sprot_scored", "protein_not_in_alphafold"}`).
+- An empty set `{}` means the score is missing but none of the above reasons apply. This may indicate a gap in the score's source data.
+- Variant-keyed scores (CADD, GPN-MSA, REVEL, dbNSFP4 variant-level, phyloP) and transcript-keyed scores without specific filters (PolyPhen, SIFT) currently produce an empty set when missing, as there is no programmatic way to determine why the source data lacks the variant.

@@ -23,7 +23,26 @@ UNIPROT_DBS = ["sprot", "trembl"]
 UNIPROT_DAT_RELEASES = ["2021_02", "2021_03", "2021_04", "2022_01", "2022_02"]
 """Releases that have raw TrEMBL DAT files (may be deleted after extraction)."""
 
-GENCODE_VERSIONS = ["v35", "v38", "v39", "v44"]
+GENCODE_VERSIONS = [
+    "v32",
+    "v33",
+    "v34",
+    "v35",
+    "v36",
+    "v37",
+    "v38",
+    "v39",
+    "v40",
+    "v41",
+    "v42",
+    "v43",
+    "v44",
+    "v45",
+    "v46",
+    "v47",
+    "v48",
+    "v49",
+]
 """Available GENCODE versions."""
 
 REFSEQ_RELEASES = ["2026-03-10"]
@@ -63,6 +82,8 @@ UNIPROT_ID_FIELD = "uniprot_id"
 """The UniProt ID field."""
 UNIPROT_ISOFORM_FIELD = "uniprot_isoform"
 """The UniProt isoform field."""
+UNIPROT_MAP_ID_FIELD = "uniprot_map_id"
+"""The UniProt mapping ID field (isoform-level ID from the UniProt HT ``id`` field)."""
 
 ########################################################################################
 # Key field groups
@@ -82,6 +103,11 @@ AA_SUBSTITUTION_UNIPROT_ENTRY_KEY_FIELDS = [
 """The amino acid substitution UniProt entry key fields."""
 AA_SUBSTITUTION_UNIPROT_KEY_FIELDS = [UNIPROT_ID_FIELD, *AA_SUBSTITUTION_KEY_FIELDS]
 """The amino acid substitution UniProt key fields."""
+AA_SUBSTITUTION_UNIPROT_MAP_KEY_FIELDS = [
+    UNIPROT_MAP_ID_FIELD,
+    *AA_SUBSTITUTION_KEY_FIELDS,
+]
+"""The amino acid substitution UniProt map ID key fields."""
 AA_SUBSTITUTION_UNIPROT_ISOFORM_KEY_FIELDS = [
     *AA_SUBSTITUTION_KEY_FIELDS,
     UNIPROT_ISOFORM_FIELD,
@@ -111,12 +137,18 @@ AA_ALT_UNIPROT_TRANSCRIPT_KEY_FIELDS = [
     ENSEMBL_TRANSCRIPT_ID_FIELD,
 ]
 """The amino acid substitution alt UniProt and transcript key fields."""
+VARIANT_AA_KEY_FIELDS = [*VARIANT_KEY_FIELDS, AA_REF_FIELD, AA_ALT_FIELD]
+"""The variant + amino acid ref/alt key fields (for REVEL)."""
 LINKER_KEY_FIELDS = [
     *VARIANT_KEY_FIELDS,
-    *AA_SUBSTITUTION_UNIPROT_KEY_FIELDS,
+    *AA_SUBSTITUTION_KEY_FIELDS,
     ENSEMBL_TRANSCRIPT_ID_FIELD,
 ]
-"""The linker key fields."""
+"""The linker key fields.
+
+UniProt IDs are NOT in the key — they are resolved per-score at combine time
+from the ``uniprot_match_by_seq`` array field using ``SCORE_UNIPROT_VERSIONS``.
+"""
 
 KEY_GROUPS = {
     "locus": LOCUS_KEY_FIELDS,
@@ -127,9 +159,11 @@ KEY_GROUPS = {
     "aa_substitution_transcript": AA_SUBSTITUTION_TRANSCRIPT_KEY_FIELDS,
     "aa_substitution_uniprot_entry": AA_SUBSTITUTION_UNIPROT_ENTRY_KEY_FIELDS,
     "aa_substitution_uniprot": AA_SUBSTITUTION_UNIPROT_KEY_FIELDS,
+    "aa_substitution_uniprot_map": AA_SUBSTITUTION_UNIPROT_MAP_KEY_FIELDS,
     "aa_substitution_uniprot_isoform": AA_SUBSTITUTION_UNIPROT_ISOFORM_KEY_FIELDS,
     "aa_substitution_uniprot_transcript": AA_SUBSTITUTION_UNIPROT_TRANSCRIPT_KEY_FIELDS,
     "aa_substitution_alt_uniprot_transcript": AA_ALT_UNIPROT_TRANSCRIPT_KEY_FIELDS,
+    "variant_aa": VARIANT_AA_KEY_FIELDS,
 }
 """The table key groups."""
 
@@ -199,6 +233,7 @@ SCORE_FIELDS = {
     "gpn_msa": [GPN_MSA_SCORE_FIELD],
     "am_isos": [AM_SCORE_FIELD],
     "am_canonical": [AM_SCORE_FIELD],
+    "alphamissense": [AM_SCORE_FIELD],
     "sift": [SIFT_SCORE_FIELD],
     "phylop": [PHYLOP_SCORE_FIELD],
     "dbnsfp4_variant": [PRIMATEAI_SCORE_FIELD, MCAP_SCORE_FIELD],
@@ -241,6 +276,39 @@ SCORE_KEY_GROUPS = {
 }
 """The key group for each score resource."""
 
+COMBINE_KEY_GROUPS = {
+    # All protein-keyed mapped scores combine by uniprot_map_id (isoform-level
+    # ID from the UniProt HT). Scores whose on-disk key differs are re-keyed
+    # at combine time via _REKEY_MAP in combining.py.
+    "esm1b": "aa_substitution_uniprot_map",
+    "cpt": "aa_substitution_uniprot_map",
+    "popeve": "aa_substitution_uniprot_map",
+    "misfit": "aa_substitution_uniprot_map",
+    "rasp": "aa_substitution_uniprot_map",
+    "proteinmpnn": "aa_substitution_uniprot_map",
+    # am_canonical and am_isos are unioned into a single "alphamissense" HT
+    # before combining, keyed by (uniprot_map_id, aa_pos, aa_ref, aa_alt).
+    # Canonical values take priority where both have scores for the same key.
+    "alphamissense": "aa_substitution_uniprot_map",
+    "pai3d": "aa_substitution_uniprot_map",
+    "gmvp": "aa_substitution_uniprot_map",
+    # Imported-only scores (no mapping step):
+    "mpc": "variant_transcript",
+    "polyphen": "variant_transcript",
+    "sift": "variant_transcript",
+    "revel": "variant_aa",
+    "cadd": "variant",
+    "gpn_msa": "variant",
+    "dbnsfp4_variant": "variant",
+    "phylop": "locus",
+}
+"""Key group used for each score at combine time.
+
+Differs from SCORE_KEY_GROUPS for scores whose mapped HT key doesn't match
+the linker fields (e.g. ESM1B uses uniprot_map_id, CPT uses uniprot_entry,
+popEVE uses NP — all re-keyed to uniprot_map_id for the combine join).
+"""
+
 SCORE_UNIPROT_VERSIONS = {
     "esm1b": {"release": "2021_04", "db": "sprot"},
     "misfit": {"release": "2022_02", "db": None},
@@ -251,6 +319,7 @@ SCORE_UNIPROT_VERSIONS = {
     "pai3d": {"release": "2021_02", "db": None},
     "am_canonical": {"release": "2021_02", "db": None},
     "am_isos": {"release": "2021_02", "db": None},
+    "alphamissense": {"release": "2021_02", "db": None},
     "gmvp": {"release": "2021_02", "db": None},
 }
 """UniProt release and database(s) used by each score."""
@@ -276,6 +345,7 @@ HIGHER_IS_LESS_DELETERIOUS = {
     "gpn_msa": {GPN_MSA_SCORE_FIELD: False},
     "am_isos": {AM_SCORE_FIELD: False},
     "am_canonical": {AM_SCORE_FIELD: False},
+    "alphamissense": {AM_SCORE_FIELD: False},
     # SIFT: scores range 0-1, lower scores predict damaging effect (< 0.05 is damaging).
     # Higher score = more tolerated = less deleterious.
     "sift": {SIFT_SCORE_FIELD: True},
@@ -294,3 +364,20 @@ HIGHER_IS_LESS_DELETERIOUS = {
     "gmvp": {GMVP_SCORE_FIELD: False},
 }
 """Whether higher scores are less deleterious for each score."""
+
+CANONICAL_TRANSCRIPT_ONLY_SCORES = {"mpc"}
+"""Scores that only cover Ensembl canonical transcripts."""
+
+SCORES_REQUIRING_AF2 = {"alphamissense", "rasp", "proteinmpnn"}
+"""Scores that depend on AlphaFold2 structures and may not cover proteins AF2 didn't model."""
+
+SCORES_NOT_SCORING_POSITION_1 = {"pai3d"}
+"""Scores that do not score amino acid position 1 (start methionine)."""
+
+SCORE_GENCODE_VERSIONS = {
+    "alphamissense": "v32",
+    "am_canonical": "v32",
+    "am_isos": "v32",
+    "pai3d": "v35",
+}
+"""GENCODE version used by each score for sequence change detection."""

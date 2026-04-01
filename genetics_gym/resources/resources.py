@@ -17,6 +17,7 @@ from genetics_gym.resources.paths import (
     GENCODE_INPUT_BASE,
     GENCODE_INTERMEDIATE_BASE,
     GENCODE_LINKER_BASE,
+    GENCODE_VERSION_MAP_PATH,
     MISSENSE_TRANSCRIPT_LINKER_PATH,
     MPC_HT_PATH,
     PHYLOP_HT_PATH,
@@ -238,6 +239,9 @@ def get_refseq_resource(release: str) -> TableResource:
 ########################################################################################
 # Linker HT paths
 ########################################################################################
+
+GENCODE_VERSION_MAP = TableResource(GENCODE_VERSION_MAP_PATH)
+"""Cross-GENCODE-version transcript map TableResource."""
 
 MISSENSE_TRANSCRIPT_LINKER = TableResource(MISSENSE_TRANSCRIPT_LINKER_PATH)
 """The missense variant x transcript linker TableResource."""

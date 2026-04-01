@@ -229,7 +229,7 @@ def get_scores_config() -> Dict[str, Dict[str, Any]]:
             "path": REVEL_PATH,
             "import_args": {"delimiter": ",", "min_partitions": 1000},
             "parse_func": parse_revel,
-            "select_fields": [AA_REF_FIELD, AA_ALT_FIELD, *SCORE_FIELDS["revel"]],
+            "select_fields": SCORE_FIELDS["revel"],
         },
         "polyphen": {
             "path": vep_context.versions[LINKER_VEP_VERSION].path,

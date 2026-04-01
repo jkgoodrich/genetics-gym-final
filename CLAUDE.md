@@ -24,12 +24,14 @@ genetics-gym-final/
 │       ├── __init__.py
 │       ├── importing.py          # import_score(), 16 parse_*() functions, get_scores_config()
 │       ├── validation.py         # validate_*(), log_*(), shared helpers, validator registries
+│       ├── combining.py          # rekey_base_linker(), combine_scores()
 │       ├── linkers.py            # GENCODE FASTA/CDS functions, build_gencode_cds_overlap_ht()
 │       └── uniprot.py            # UniProt XML/DAT parsing, API queries, isoform mapping
 ├── data_preprocessing/           # CLI entry-point scripts
 │   ├── import_vsm.py             # CLI: import raw scores → checkpoint HTs
 │   ├── validate_vsm.py           # CLI: validate imported scores (UniProt mapping checks)
 │   ├── create_linkers.py         # CLI: build GENCODE + UniProt linker tables
+│   ├── combine_vsm.py            # CLI: combine all scores onto missense linker
 │   └── map_vsm.py                # CLI: join VSM tables with linkers (placeholder)
 ├── score_methods.md              # Score documentation
 └── data_preprocessing_OLD/       # LEGACY (kept for reference, not used)
@@ -179,6 +181,10 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 | GENCODE Positions | `gs://gnomad-julia/genetics_gym/linkers/gencode_v39_positions.ht` | 125,132,421 |
 | GENCODE-UniProt Map | `gs://gnomad-julia/genetics_gym/linkers/gencode_v39_uniprot_map.ht` | 107,413 |
 
+## Dataproc Best Practices
+
+- **Always test first**: Before running any pipeline step at full scale, run with `--test` (or `--test-gene PCSK9` for linker builds) to verify correctness on a small subset. Only run the full pipeline after confirming the test passes.
+
 ## Known Gotchas
 
 - **Use `hl.filter_intervals` instead of `ht.filter`** for locus-based subsetting — it prunes partitions and is orders of magnitude faster on large tables like the VEP context
@@ -190,6 +196,8 @@ Columns: `Chrom Pos Ref Alt UniprotID Symbol GeneID TranscriptID Ensembl_protein
 - **Absolute script path** required for `hailctl dataproc submit` due to zip step changing cwd
 - **sprot/trembl schema mismatch** for 2021_04: `protein_existence` (int32 vs str) and `features.start/end` (int32 vs str). Always `.select()` only needed fields before `.union()`
 - **Docstring literal blocks** — use `::` (not `:`) before indented blocks in docstrings, otherwise Sphinx collapses whitespace. Example: `Output schema::` not `Output schema:`
+- **Checkpoint after filtering in test mode** — when filtering HTs to a test gene, always checkpoint the filtered HT to a temp file before using it in joins. Without a checkpoint, Hail re-evaluates the filter lazily during the join, scanning the entire source table. This is especially important for protein-keyed scores where `ht.filter()` (not `filter_intervals`) is needed.
+- **Hail `select()` cannot include key fields** — key fields are auto-preserved by `select()`. Including a key field in `select_fields` causes `"cannot overwrite key field"` error.
 
 ## Code Style & Pre-commit
 

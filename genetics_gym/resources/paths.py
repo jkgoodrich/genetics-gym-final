@@ -113,8 +113,20 @@ MAPPED_VSM_PATH = "gs://gnomad-julia/genetics_gym/mapped_vsm"
 VSM_VALIDATION_PATH = "gs://gnomad-julia/genetics_gym/vsm_validation"
 """Base path for validation HTs written by validate_vsm.py."""
 
+GENCODE_VERSION_MAP_PATH = f"{GENCODE_LINKER_BASE}/gencode_version_map.ht"
+"""Path for the cross-GENCODE-version transcript map HT."""
+
 MISSENSE_TRANSCRIPT_LINKER_PATH = f"{GENCODE_LINKER_BASE}/missense_transcript_linker.ht"
 """Path for the missense variant x transcript linker HT."""
+
+COMBINED_VSM_BASE_PATH = f"{GENCODE_LINKER_BASE}/vsm_base_keyed.ht"
+"""Path for the rekeyed base linker HT (keyed by LINKER_KEY_FIELDS)."""
+
+COMBINED_VSM_PARTITIONS_PATH = f"{GENCODE_LINKER_BASE}/vsm_base_partitions.he"
+"""Path for the full partition intervals expression."""
+
+COMBINED_VSM_PATH = "gs://gnomad-julia/genetics_gym/vsm_tables/vsm_combined.ht"
+"""Path for the final combined VSM HT with all scores annotated."""
 
 TMP_DIR = "gs://gnomad-tmp-4day"
 """Default Hail temporary directory."""

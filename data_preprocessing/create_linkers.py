@@ -22,6 +22,7 @@ from genetics_gym.resources.resources import (
     AF2_CANONICAL_FASTA_PATH,
     AF2_ISOFORM_FASTA_PATH,
     AF2_SEQUENCES,
+    GENCODE_VERSION_MAP,
     MISSENSE_TRANSCRIPT_LINKER,
     get_gencode_input_path,
     get_gencode_resource,
@@ -35,14 +36,18 @@ from genetics_gym.resources.resources import (
 )
 from genetics_gym.utils.linkers import (
     GENCODE_TRANSLATIONS_COLNAMES,
+    annotate_uniprot_conflict_status,
+    annotate_version_map_uniprot_matches,
     build_alphafold2_sequences,
     build_gencode_cds_overlap_ht,
+    build_gencode_version_map,
     build_missense_transcript_linker,
     convert_fasta_to_table,
     convert_gencode_transcripts_fasta_to_table,
     convert_refseq_fasta_to_table,
     convert_uniprot_fasta_to_table,
     explode_gencode_positions,
+    extract_gencode_transcript_tags,
     import_gencode_gtf,
     make_gencode_cds_table,
     make_gencode_uniprot_map,
@@ -170,6 +175,107 @@ def main(args):
         )
         ht.write(get_gencode_resource(version, "uniprot_map").path, overwrite=overwrite)
         logger.info(f"Finished building GENCODE {version} UniProt map")
+
+    if args.query_uniprot_conflicts:
+        from genetics_gym.utils.uniprot import (
+            _create_reasons_table,
+            _get_uniprot_entry_status,
+        )
+
+        version = args.gencode_uniprot_map_version
+        logger.info(f"Querying UniProt API for conflicting IDs in {version} map...")
+        map_ht = get_gencode_resource(version, "uniprot_map").ht()
+
+        # Find transcripts with multiple distinct uniprot_ids.
+        map_ht = map_ht.annotate(
+            _n_distinct=hl.len(
+                hl.set(map_ht.uniprot_match_by_seq.map(lambda x: x.uniprot_id))
+            )
+        )
+        conflict_ht = map_ht.filter(map_ht._n_distinct > 1)
+
+        # Collect all conflicting IDs.
+        conflicting_ids = conflict_ht.aggregate(
+            hl.agg.explode(
+                lambda x: hl.agg.collect_as_set(x.uniprot_id),
+                conflict_ht.uniprot_match_by_seq,
+            )
+        )
+        n_conflicts = conflict_ht.count()
+        logger.info(
+            f"Found {len(conflicting_ids)} distinct UniProt IDs across "
+            f"{n_conflicts} transcripts with conflicts"
+        )
+
+        # Query UniProt API for each conflicting ID.
+        reasons = {}
+        for i, acc in enumerate(sorted(conflicting_ids), 1):
+            if i % 100 == 0:
+                logger.info(f"  Progress: {i}/{len(conflicting_ids)} IDs queried")
+            reasons[acc] = _get_uniprot_entry_status(acc)
+        logger.info(f"Finished querying {len(conflicting_ids)} IDs")
+
+        status_ht = _create_reasons_table(reasons, "uniprot_id")
+        # Re-read the map HT fresh to avoid accumulated lazy expressions.
+        map_ht = get_gencode_resource(version, "uniprot_map").ht()
+        map_ht = annotate_uniprot_conflict_status(map_ht, status_ht)
+        map_ht.write(
+            get_gencode_resource(version, "uniprot_map").path, overwrite=overwrite
+        )
+        logger.info("Finished annotating UniProt conflict status")
+
+    if args.build_gencode_version_map:
+        version_hts = {}
+        for version in args.gencode_versions:
+            # Try to read from checkpointed tables first (built by
+            # --build-gencode-transcripts). Fall back to parsing FASTAs.
+            tc_res = get_gencode_resource(version, "transcripts")
+            tl_res = get_gencode_resource(version, "translations")
+            try:
+                logger.info(f"Reading checkpointed GENCODE {version} tables...")
+                tc_ht = tc_res.ht().key_by("enst")
+                tl_ht = tl_res.ht().key_by("enst")
+            except Exception:
+                logger.info(f"No checkpointed tables for {version}, parsing FASTAs...")
+                tc_path = get_gencode_input_path(version, "transcripts_fasta")
+                tl_path = get_gencode_input_path(version, "translations_fasta")
+                tc_ht = convert_gencode_transcripts_fasta_to_table(tc_path).key_by(
+                    "enst"
+                )
+                tl_ht = convert_fasta_to_table(
+                    tl_path, GENCODE_TRANSLATIONS_COLNAMES
+                ).key_by("enst")
+
+            gtf_path = get_gencode_input_path(version, "gtf")
+            tag_ht = extract_gencode_transcript_tags(gtf_path)
+
+            ht = tl_ht.select(
+                "ensg",
+                "enst_version",
+                "ensg_version",
+                protein_sequence=tl_ht.sequence,
+                cds_sequence=tc_ht[tl_ht.enst].cds_sequence,
+                is_mane_select=tag_ht[tl_ht.enst].is_mane_select,
+                is_canonical=tag_ht[tl_ht.enst].is_canonical,
+            )
+            version_hts[version] = ht
+
+        ht = build_gencode_version_map(version_hts)
+        ht = ht.checkpoint(GENCODE_VERSION_MAP.path, overwrite=overwrite)
+        logger.info(f"GENCODE version map: {ht.count()} transcripts")
+
+    if args.annotate_version_map_uniprot:
+        logger.info("Annotating version map with UniProt release matches...")
+        ht = hl.read_table(GENCODE_VERSION_MAP.path)
+        uniprot_hts = [
+            get_uniprot_mapping(release).ht() for release in UNIPROT_RELEASES
+        ]
+        ht = annotate_version_map_uniprot_matches(ht, uniprot_hts)
+        tmp_path = hl.utils.new_temp_file("version_map_uniprot", "ht")
+        ht = ht.checkpoint(tmp_path)
+        logger.info(f"Checkpointed to {tmp_path}, writing to final path...")
+        ht.write(GENCODE_VERSION_MAP.path, overwrite=overwrite)
+        logger.info("Finished annotating version map with UniProt matches")
 
     if args.build_alphafold2_sequences:
         logger.info("Building AlphaFold2 sequences table...")
@@ -337,6 +443,37 @@ def get_parser():
         help="GENCODE version for --build-gencode-uniprot-map (default: v39).",
         default=LINKER_GENCODE_VERSION,
         choices=GENCODE_VERSIONS,
+    )
+    parser.add_argument(
+        "--query-uniprot-conflicts",
+        help=(
+            "Query UniProt API for transcripts where multiple different\n"
+            "uniprot_ids share the same protein sequence (replacements,\n"
+            "same-protein genes). Adds uniprot_conflict_status field."
+        ),
+        action="store_true",
+    )
+
+    # GENCODE version map.
+    parser.add_argument(
+        "--build-gencode-version-map",
+        help=(
+            "Build cross-GENCODE-version transcript map. For each Ensembl\n"
+            "transcript, collects per-version protein/CDS sequences and\n"
+            "version numbers. Uses --gencode-versions to select versions."
+        ),
+        action="store_true",
+    )
+
+    parser.add_argument(
+        "--annotate-version-map-uniprot",
+        help=(
+            "Annotate the GENCODE version map with UniProt release matches.\n"
+            "For each version's protein sequence, records which UniProt\n"
+            "releases matched. Enables gencode_version_sequence_change\n"
+            "detection at combine time without extra joins."
+        ),
+        action="store_true",
     )
 
     # AlphaFold2 sequences.

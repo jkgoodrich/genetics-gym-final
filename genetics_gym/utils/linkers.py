@@ -8,19 +8,24 @@
 4. explode_gencode_positions: Explode the CDS table to one row per genomic
    position, annotated with locus, ref nucleotide, and amino acid position.
 5. make_gencode_uniprot_map: Annotate GENCODE CDS table with UniProt matches.
-6. build_gencode_cds_overlap_ht: Build locus-level CDS overlap table from GTF.
-7. build_missense_transcript_linker: Build missense variant x transcript linker
+6. extract_gencode_transcript_tags: Extract canonical/MANE tags from GTF.
+7. build_gencode_version_map: Build cross-GENCODE-version transcript map.
+8. build_gencode_cds_overlap_ht: Build locus-level CDS overlap table from GTF.
+9. build_missense_transcript_linker: Build missense variant x transcript linker
    from VEP-annotated context.
 """
 
 import logging
-from typing import List
+from typing import Dict, List
 
 import hail as hl
 from gnomad.utils.vep import explode_by_vep_annotation, filter_vep_transcript_csqs
 from pyspark.sql.functions import explode, split
 
 from genetics_gym.resources.constants import (
+    AA_ALT_FIELD,
+    AA_POS_FIELD,
+    AA_REF_FIELD,
     ENSEMBL_GENE_ID_FIELD,
     ENSEMBL_PROTEIN_ID_FIELD,
     ENSEMBL_TRANSCRIPT_ID_FIELD,
@@ -177,14 +182,18 @@ def build_missense_transcript_linker(ht):
     )
     ht = explode_by_vep_annotation(ht)
 
-    # Select gene/transcript annotations.
+    # Select gene/transcript annotations and amino acid substitution fields.
     csqs = ht.transcript_consequences
+    aa_split = csqs.amino_acids.split("/")
     ht = ht.select(
         **{
             ENSEMBL_GENE_ID_FIELD: csqs.gene_id,
             ENSEMBL_TRANSCRIPT_ID_FIELD: csqs.transcript_id,
             ENSEMBL_PROTEIN_ID_FIELD: csqs.protein_id,
             GENE_SYMBOL_FIELD: csqs.gene_symbol,
+            AA_POS_FIELD: csqs.protein_start,
+            AA_REF_FIELD: aa_split[0],
+            AA_ALT_FIELD: aa_split[1],
         },
         mane_select=hl.is_defined(csqs.mane_select),
         canonical=hl.is_defined(csqs.canonical),
@@ -250,6 +259,12 @@ def convert_fasta_to_table(
     # Remove chrY PAR transcripts (they duplicate chrX and would collide after
     # version stripping, e.g. ENST00000381311.8_PAR_Y → ENST00000381311).
     ht = ht.filter(~ht.enst.contains("_PAR_Y"))
+
+    # Extract version numbers from ENST and ENSG before stripping.
+    ht = ht.annotate(
+        enst_version=hl.int32(ht.enst.split("\\.")[1]),
+        ensg_version=hl.int32(ht.ensg.split("\\.")[1]),
+    )
 
     # Remove version numbers from ENST and ENSG.
     ht = ht.annotate(enst=ht.enst.split("\\.")[0], ensg=ht.ensg.split("\\.")[0])
@@ -513,6 +528,7 @@ def make_gencode_uniprot_map(ht, uniprot_hts):
             uniprot_ht.row.select(
                 "release",
                 "db",
+                "id",
                 "uniprot_id",
                 "entry_name",
                 "uniprot_isoform_id",
@@ -524,6 +540,239 @@ def make_gencode_uniprot_map(ht, uniprot_hts):
 
     # Annotate GENCODE CDS (keyed by enst) with UniProt matches via sequence lookup.
     ht = ht.annotate(uniprot_match_by_seq=uniprot_ht[ht.sequence]._)
+
+    # Sort matches so entries whose ensembl_enst_id matches this transcript
+    # come first. This disambiguates when multiple genes share the same
+    # protein sequence (e.g. calmodulins CALM1/CALM2/CALM3).
+    ht = ht.annotate(
+        uniprot_match_by_seq=ht.uniprot_match_by_seq.sort(
+            lambda x: ~(
+                hl.is_defined(x.ensembl_enst_id)
+                & x.ensembl_enst_id.split(";")
+                .map(lambda e: e.split("\\.")[0])
+                .contains(ht.enst)
+            )
+        )
+    )
+
+    return ht
+
+
+def annotate_uniprot_conflict_status(ht, status_ht):
+    """Annotate transcripts with UniProt API status for conflicting IDs.
+
+    For transcripts where ``uniprot_match_by_seq`` contains entries from
+    multiple different ``uniprot_id`` values (e.g. same protein encoded
+    by different genes, or replaced/merged entries), adds a
+    ``uniprot_conflict_status`` array with the API status for each
+    distinct conflicting ID. Transcripts with only one ``uniprot_id``
+    get missing for this field.
+
+    :param ht: GENCODE-UniProt map HT with ``uniprot_match_by_seq``.
+    :param status_ht: UniProt status HT keyed by ``uniprot_id``, from
+        ``_create_reasons_table``.
+    :return: HT with added ``uniprot_conflict_status`` field.
+    """
+    # Explode matches to one row per (enst, uniprot_id), deduplicate,
+    # join with status_ht, then collect back per enst. This avoids
+    # Hail IR issues with table lookups inside array lambdas.
+    exploded = ht.select(
+        _uid=ht.uniprot_match_by_seq.map(lambda x: x.uniprot_id)
+    ).explode("_uid")
+    # Re-key by (enst, _uid) so distinct() deduplicates on the pair,
+    # not just enst (which would keep only one uid per transcript).
+    exploded = exploded.key_by("enst", "_uid").distinct()
+
+    # Count distinct uids per enst; keep only conflicts.
+    uid_counts = exploded.group_by("enst").aggregate(_n=hl.agg.count())
+    exploded = exploded.key_by("enst")
+    exploded = exploded.filter(uid_counts[exploded.enst]._n > 1)
+
+    # Join with status and collect per transcript.
+    exploded = exploded.annotate(_status=status_ht[exploded._uid])
+    collected = exploded.group_by(exploded.enst).aggregate(
+        _conflict_statuses=hl.agg.collect(
+            exploded._status.annotate(uniprot_id=exploded._uid)
+        )
+    )
+
+    # Only transcripts with conflicts appear in collected; others get missing.
+    ht = ht.annotate(uniprot_conflict_status=collected[ht.enst]._conflict_statuses)
+
+    return ht
+
+
+def extract_gencode_transcript_tags(gtf_path: str) -> hl.Table:
+    """Extract canonical and MANE Select tags from a GENCODE GTF.
+
+    ``hl.experimental.import_gtf`` deduplicates the multi-valued ``tag``
+    attribute (keeping only the last value), so this function parses the
+    raw attribute column to reliably detect specific tags.
+
+    :param gtf_path: Path to the GENCODE GTF file (local or GCS).
+    :return: Table keyed by ``enst`` (bare Ensembl transcript ID) with
+        boolean fields ``is_mane_select`` and ``is_canonical``.
+    """
+    ht = hl.import_table(
+        gtf_path,
+        no_header=True,
+        comment="#",
+        delimiter="\t",
+        force=True,
+        min_partitions=10,
+    )
+
+    # Filter to transcript-level features.
+    ht = ht.filter(ht.f2 == "transcript")
+
+    # Extract transcript_id from attribute column and check for tags.
+    ht = ht.select(
+        enst=ht.f8.split('transcript_id "')[1].split('"')[0].split("\\.")[0],
+        is_mane_select=ht.f8.contains('tag "MANE_Select"'),
+        is_canonical=ht.f8.contains('tag "Ensembl_canonical"'),
+    )
+
+    # Remove chrY PAR transcripts (duplicates of chrX).
+    ht = ht.filter(~ht.enst.contains("_PAR_Y"))
+
+    return ht.key_by("enst")
+
+
+def build_gencode_version_map(version_hts: Dict[str, hl.Table]) -> hl.Table:
+    """Build a cross-GENCODE-version transcript map.
+
+    For each Ensembl transcript appearing in any GENCODE version, collects
+    per-version annotations (transcript/gene version numbers, protein sequence,
+    CDS nucleotide sequence) into a ``gencode_versions`` struct.
+
+    :param version_hts: Dict mapping GENCODE version strings (e.g. ``"v39"``)
+        to Hail Tables keyed by ``enst`` with fields: ``ensg``,
+        ``enst_version``, ``ensg_version``, ``protein_sequence``,
+        ``cds_sequence``, and optionally ``is_mane_select``,
+        ``is_canonical``.
+    :return: Table keyed by ``enst`` with fields ``gene_id`` and
+        ``gencode_versions`` (struct with one sub-struct per version).
+    """
+    versions = sorted(version_hts.keys())
+    logger.info(f"Building version map for GENCODE versions: {versions}")
+
+    # Ensure all inputs are keyed by enst.
+    for v in versions:
+        version_hts[v] = version_hts[v].key_by("enst")
+
+    # Build union of all transcript IDs across versions via outer joins.
+    # Checkpoint periodically to avoid OOM from long lazy chains.
+    union_ht = version_hts[versions[0]].select()
+    for i, v in enumerate(versions[1:], 1):
+        union_ht = union_ht.join(version_hts[v].select(), how="outer")
+        if i % 6 == 0:
+            union_ht = union_ht.checkpoint(
+                hl.utils.new_temp_file(f"version_map_union_{i}", "ht")
+            )
+            logger.info(f"  Checkpointed union after {i + 1} versions")
+
+    # Annotate each version's data as a temporary field.
+    for i, v in enumerate(versions):
+        union_ht = union_ht.annotate(**{f"_{v}": version_hts[v][union_ht.enst]})
+        if (i + 1) % 6 == 0:
+            union_ht = union_ht.checkpoint(
+                hl.utils.new_temp_file(f"version_map_annotated_{i}", "ht")
+            )
+            logger.info(f"  Checkpointed annotations after {i + 1} versions")
+
+    # Resolve gene_id from the latest version where transcript appears.
+    union_ht = union_ht.annotate(
+        gene_id=hl.coalesce(*[union_ht[f"_{v}"].ensg for v in reversed(versions)])
+    )
+
+    # Build gencode_versions struct and select final fields.
+    union_ht = union_ht.select(
+        "gene_id",
+        gencode_versions=hl.struct(
+            **{
+                v: hl.or_missing(
+                    hl.is_defined(union_ht[f"_{v}"]),
+                    hl.struct(
+                        transcript_version=union_ht[f"_{v}"].enst_version,
+                        gene_version=union_ht[f"_{v}"].ensg_version,
+                        protein_sequence=union_ht[f"_{v}"].protein_sequence,
+                        cds_sequence=union_ht[f"_{v}"].cds_sequence,
+                        **{
+                            f: union_ht[f"_{v}"][f]
+                            for f in ("is_mane_select", "is_canonical")
+                            if f in version_hts[v].row
+                        },
+                    ),
+                )
+                for v in versions
+            }
+        ),
+    )
+
+    # Add cross-version QC annotations.
+    gv = union_ht.gencode_versions
+    tv_set = hl.set(
+        hl.array([gv[v].transcript_version for v in versions]).filter(hl.is_defined)
+    )
+    gv_set = hl.set(
+        hl.array([gv[v].gene_version for v in versions]).filter(hl.is_defined)
+    )
+    ps_set = hl.set(
+        hl.array([gv[v].protein_sequence for v in versions]).filter(hl.is_defined)
+    )
+    cs_set = hl.set(
+        hl.array([gv[v].cds_sequence for v in versions]).filter(hl.is_defined)
+    )
+    union_ht = union_ht.annotate(
+        all_transcript_versions=tv_set,
+        any_diff_transcript_version=tv_set.length() > 1,
+        all_gene_versions=gv_set,
+        any_diff_gene_version=gv_set.length() > 1,
+        any_diff_protein_sequence=ps_set.length() > 1,
+        any_diff_cds_sequence=cs_set.length() > 1,
+        any_missing=hl.any([hl.is_missing(gv[v]) for v in versions]),
+    )
+
+    return union_ht
+
+
+def annotate_version_map_uniprot_matches(ht, uniprot_hts):
+    """Annotate GENCODE version map with UniProt release matches per version.
+
+    For each GENCODE version's protein sequence, looks up matching UniProt
+    entries (grouped by sequence) and stores the matched releases. This
+    allows downstream code to check whether a transcript's protein sequence
+    in a given GENCODE version matched a specific UniProt release without
+    needing extra joins at combine time.
+
+    Adds a ``uniprot_releases_matched`` set<str> to each version's struct
+    in ``gencode_versions``, containing the UniProt release strings whose
+    sequences matched (e.g. ``{"2021_02", "2021_04", "2025_10"}``).
+
+    :param ht: GENCODE version map HT (from ``build_gencode_version_map``).
+    :param uniprot_hts: List of UniProt HTs (one per release, with
+        ``release``, ``db``, ``sequence`` fields).
+    :return: HT with ``uniprot_releases_matched`` added to each version.
+    """
+    # Build the same sequence-grouped table used by make_gencode_uniprot_map.
+    uniprot_hts_unkeyed = [u.key_by() for u in uniprot_hts]
+    uniprot_ht = uniprot_hts_unkeyed[0].union(*uniprot_hts_unkeyed[1:])
+    uniprot_ht = uniprot_ht.group_by("sequence").aggregate(
+        _releases=hl.agg.collect_as_set(uniprot_ht.release)
+    )
+
+    # For each GENCODE version, look up the protein sequence to get
+    # which UniProt releases matched.
+    gv = ht.gencode_versions
+    versions = list(gv.dtype)
+    version_updates = {}
+    for v in versions:
+        matched = uniprot_ht[gv[v].protein_sequence]._releases
+        version_updates[v] = gv[v].annotate(
+            uniprot_releases_matched=hl.or_missing(hl.is_defined(gv[v]), matched)
+        )
+
+    ht = ht.annotate(gencode_versions=ht.gencode_versions.annotate(**version_updates))
 
     return ht
 

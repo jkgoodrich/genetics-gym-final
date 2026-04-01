@@ -645,6 +645,7 @@ def map_popeve(
 
     Adds the following per-NP fields:
 
+    - ``uniprot_map_id``: the UniProt HT ``id`` field (e.g. "Q9P1T7-1")
     - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
     - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
     - ``uniprot_version_matched``: which UniProt release matched (primary or
@@ -666,6 +667,7 @@ def map_popeve(
             'ESM_1v': float64
             'popped_EVE': float64
             'popped_ESM_1v': float64
+            'uniprot_map_id': str
             'uniprot_id': str
             'uniprot_isoform': str
             'uniprot_version_matched': str
@@ -711,16 +713,17 @@ def map_popeve(
 
     # Match reconstructed sequences against UniProt releases.
     primary_by_seq = uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
     fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
 
     primary_match = primary_by_seq[seq_ht.reconstructed_sequence]
     fallback_match = fallback_by_seq[seq_ht.reconstructed_sequence]
 
     np_ht = seq_ht.select(
+        uniprot_map_id=hl.coalesce(primary_match.id, fallback_match.id),
         **{
             UNIPROT_ID_FIELD: hl.coalesce(
                 primary_match.uniprot_id, fallback_match.uniprot_id
@@ -798,6 +801,7 @@ def map_pai3d(
 
     Adds the following per-ENST fields:
 
+    - ``uniprot_map_id``: the UniProt HT ``id`` field (e.g. "Q9P1T7-1")
     - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
     - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
     - ``uniprot_version_matched``: which UniProt release matched (primary or
@@ -815,6 +819,7 @@ def map_pai3d(
             'aa_alt': str
             'score_PAI3D': float64
             'percentile_PAI3D': float64
+            'uniprot_map_id': str
             'uniprot_id': str
             'uniprot_isoform': str
             'uniprot_version_matched': str
@@ -846,16 +851,17 @@ def map_pai3d(
 
     # Match translation sequences against UniProt releases.
     primary_by_seq = uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
     fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
 
     primary_match = primary_by_seq[tl.sequence]
     fallback_match = fallback_by_seq[tl.sequence]
 
     enst_ht = tl.select(
+        uniprot_map_id=hl.coalesce(primary_match.id, fallback_match.id),
         **{
             UNIPROT_ID_FIELD: hl.coalesce(
                 primary_match.uniprot_id, fallback_match.uniprot_id
@@ -902,6 +908,7 @@ def map_pai3d(
     # ENSTs not in translations_ht will get missing for all fields;
     # coalesce no_uniprot_match to True for those.
     ht = ht.annotate(
+        uniprot_map_id=enst_ht[ht.enst].uniprot_map_id,
         **{
             UNIPROT_ID_FIELD: enst_ht[ht.enst][UNIPROT_ID_FIELD],
             UNIPROT_ISOFORM_FIELD: enst_ht[ht.enst][UNIPROT_ISOFORM_FIELD],
@@ -933,6 +940,7 @@ def map_gmvp(
 
     Adds the following per-ENST fields:
 
+    - ``uniprot_map_id``: the UniProt HT ``id`` field (e.g. "Q9P1T7-1")
     - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
     - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
     - ``uniprot_version_matched``: which UniProt release matched (primary or
@@ -948,6 +956,7 @@ def map_gmvp(
             'aa_ref': str
             'aa_alt': str
             'gmvp_score': float64
+            'uniprot_map_id': str
             'uniprot_id': str
             'uniprot_isoform': str
             'uniprot_version_matched': str
@@ -980,16 +989,17 @@ def map_gmvp(
 
     # Match reconstructed sequences against UniProt releases.
     primary_by_seq = uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
     fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
 
     primary_match = primary_by_seq[seq_ht.reconstructed_sequence]
     fallback_match = fallback_by_seq[seq_ht.reconstructed_sequence]
 
     enst_ht = seq_ht.select(
+        uniprot_map_id=hl.coalesce(primary_match.id, fallback_match.id),
         **{
             UNIPROT_ID_FIELD: hl.coalesce(
                 primary_match.uniprot_id, fallback_match.uniprot_id
@@ -1062,6 +1072,7 @@ def map_am_isoforms(
 
     Adds the following per-ENST fields:
 
+    - ``uniprot_map_id``: the UniProt HT ``id`` field (e.g. "Q9P1T7-1")
     - ``uniprot_id``: bare UniProt accession matched by sequence, or missing
     - ``uniprot_isoform``: resolved isoform ID (e.g. "Q9P1T7-1")
     - ``uniprot_version_matched``: which UniProt release matched (primary or
@@ -1078,6 +1089,7 @@ def map_am_isoforms(
             'aa_alt': str
             'AM_score': float64
             'enst_orig': str
+            'uniprot_map_id': str
             'uniprot_id': str
             'uniprot_isoform': str
             'uniprot_version_matched': str
@@ -1111,16 +1123,17 @@ def map_am_isoforms(
 
     # Match reconstructed sequences against UniProt releases.
     primary_by_seq = uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
     fallback_by_seq = fallback_uniprot_ht.key_by("sequence").select(
-        "uniprot_id", "uniprot_isoform_id"
+        "id", "uniprot_id", "uniprot_isoform_id"
     )
 
     primary_match = primary_by_seq[seq_ht.reconstructed_sequence]
     fallback_match = fallback_by_seq[seq_ht.reconstructed_sequence]
 
     enst_ht = seq_ht.select(
+        uniprot_map_id=hl.coalesce(primary_match.id, fallback_match.id),
         **{
             UNIPROT_ID_FIELD: hl.coalesce(
                 primary_match.uniprot_id, fallback_match.uniprot_id
